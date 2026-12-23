@@ -11,6 +11,23 @@ import (
 	"github.com/novr/utsusemi/internal/target"
 )
 
+func TestValidateOnDemandRequiresOrg(t *testing.T) {
+	cfg := &Config{
+		Target:        target.ConfigYAML{Repo: "novr/Utsusemi"},
+		Labels:        []string{"self-hosted"},
+		Registration:  Registration{Mode: ModeGitHubPAT},
+		Provider:      "tart",
+		BaseImage:     "ghcr.io/example/image:1",
+		RunnerVersion: "2.336.0",
+		PoolMode:      PoolModeOnDemand,
+		PoolSize:      1,
+	}
+	_, err := Validate(cfg, provider.NewStub(2))
+	if err == nil || !strings.Contains(err.Error(), "organization target") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
 func TestValidateOnDemandRequiresPAT(t *testing.T) {
 	cfg := &Config{
 		Target:        target.ConfigYAML{Org: "my-org", RunnerGroupID: 1},

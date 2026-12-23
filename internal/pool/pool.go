@@ -459,6 +459,9 @@ func (p *Pool) evaluateAlerts(ctx context.Context) {
 		p.mu.Unlock()
 		return
 	}
+	if p.onDemand() {
+		_ = p.spawnLimitLocked()
+	}
 	state := notify.Snapshot{
 		Active:                p.active,
 		PoolSize:              p.cfg.PoolSize,

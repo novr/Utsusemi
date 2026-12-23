@@ -62,8 +62,12 @@ func (p *Pool) ScaleSetMessage(ctx context.Context, msg *ss.RunnerScaleSetMessag
 			continue
 		}
 		p.mu.Lock()
-		p.jobCompleted[completed.RunnerName] = struct{}{}
-		delete(p.exitedUnconfirmed, completed.RunnerName)
+		name := completed.RunnerName
+		p.jobCompleted[name] = struct{}{}
+		delete(p.exitedUnconfirmed, name)
+		if _, flying := p.inFlightVMs[name]; !flying {
+			delete(p.jobCompleted, name)
+		}
 		p.mu.Unlock()
 	}
 	if msg.Statistics != nil {
@@ -86,6 +90,10 @@ func (p *Pool) ScaleSetMessage(ctx context.Context, msg *ss.RunnerScaleSetMessag
 func (p *Pool) SetScaleSetConnected(connected bool, assigned, need int, lastErr error) {
 	p.mu.Lock()
 	p.scaleSetConnected = connected
+	if !connected {
+		assigned = p.assignedJobs
+		need = p.spawnLimitLocked()
+	}
 	p.mu.Unlock()
 	var err error
 	if lastErr != nil {

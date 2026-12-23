@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/novr/utsusemi/internal/config"
+	scalesetpkg "github.com/novr/utsusemi/internal/scaleset"
 )
 
 func TestScaleSetShouldPauseIgnoresBackoff(t *testing.T) {
@@ -14,6 +15,23 @@ func TestScaleSetShouldPauseIgnoresBackoff(t *testing.T) {
 	}
 	if p.scaleSetShouldPause() {
 		t.Fatal("backoff must not pause scale set listener")
+	}
+}
+
+func TestSetScaleSetDisconnectedPreservesNeed(t *testing.T) {
+	p := &Pool{
+		cfg:          &config.Config{PoolMode: config.PoolModeOnDemand, PoolSize: 2},
+		assignedJobs: 2,
+	}
+	dir := t.TempDir()
+	p.cfg.StateDir = dir
+	p.SetScaleSetConnected(false, 0, 0, nil)
+	st, ok := scalesetpkg.LoadStatus(dir)
+	if !ok {
+		t.Fatal("missing status file")
+	}
+	if !st.Connected && st.Need != 2 {
+		t.Fatalf("need=%d want 2 when disconnected", st.Need)
 	}
 }
 

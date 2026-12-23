@@ -92,6 +92,9 @@ func Validate(cfg *Config, p provider.VMProvider) (target.Target, error) {
 	if cfg.Registration.Mode == ModeHostedApp && tgt.Type != target.TypeOrg {
 		return target.Target{}, fmt.Errorf("hosted_app requires an organization target")
 	}
+	if cfg.PoolMode == PoolModeOnDemand && tgt.Type != target.TypeOrg {
+		return target.Target{}, fmt.Errorf("pool_mode %q requires an organization target", PoolModeOnDemand)
+	}
 	if err := validateEnv(cfg.Env); err != nil {
 		return target.Target{}, err
 	}

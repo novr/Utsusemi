@@ -55,7 +55,7 @@ Maintainer and agent reference. User-facing docs live in [README.md](README.md) 
 ## Verification
 
 - **Go 1.27** (`go.mod`), with `github.com/actions/scaleset` for `pool_mode: on_demand`.
-- Manual on-demand E2E (not a CI gate): `.github/workflows/ondemand-e2e.yaml` + [`e2e/ondemand-config.yaml`](e2e/ondemand-config.yaml).
+- Manual E2E procedures: [`e2e/README.md`](e2e/README.md) (`action_cache` and `on_demand`).
 
 ```bash
 make test && make build && make worker-test

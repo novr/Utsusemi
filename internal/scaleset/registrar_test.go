@@ -16,6 +16,13 @@ func TestMapErrorUnauthorized(t *testing.T) {
 	}
 }
 
+func TestMapErrorJobStillRunningPreserved(t *testing.T) {
+	err := mapError(ss.JobStillRunningError)
+	if !errors.Is(err, ss.JobStillRunningError) {
+		t.Fatalf("want JobStillRunningError, got %v", err)
+	}
+}
+
 func TestMapErrorQueueTokenExpiredNotUnauthorized(t *testing.T) {
 	err := mapError(ss.MessageQueueTokenExpiredError)
 	if registrar.IsUnauthorized(err) {

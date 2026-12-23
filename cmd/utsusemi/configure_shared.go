@@ -227,6 +227,9 @@ func applySharedConfigOptions(cmd *cobra.Command, opts sharedConfigOptions, cfg 
 		cfg.RunnerVersion = opts.runnerVer
 	}
 	if cmd.Flags().Changed("pool-mode") {
+		if err := validatePoolMode(opts.poolMode); err != nil {
+			return err
+		}
 		cfg.PoolMode = opts.poolMode
 	}
 	if cmd.Flags().Changed("pool-size") {
@@ -263,11 +266,24 @@ func applySharedConfigOptions(cmd *cobra.Command, opts sharedConfigOptions, cfg 
 }
 
 func validateSharedConfigOptionValues(opts sharedConfigOptions) error {
+	if err := validatePoolMode(opts.poolMode); err != nil {
+		return err
+	}
 	if opts.minFreeDiskGB <= 0 {
 		return fmt.Errorf("--min-free-disk-gb must be positive")
 	}
 	if opts.reclaimGrace <= 0 {
 		return fmt.Errorf("--reclaim-grace must be positive")
+	}
+	return nil
+}
+
+func validatePoolMode(mode string) error {
+	if mode == "" {
+		return nil
+	}
+	if mode != config.PoolModeWarm && mode != config.PoolModeOnDemand {
+		return fmt.Errorf("--pool-mode must be %q or %q", config.PoolModeWarm, config.PoolModeOnDemand)
 	}
 	return nil
 }
