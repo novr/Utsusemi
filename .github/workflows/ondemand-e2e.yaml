@@ -1,0 +1,75 @@
+# Manual Tart / GitHub E2E for pool_mode: on_demand. Not a CI gate.
+name: E2E on-demand
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "single | parallel | sleep"
+        required: true
+        default: single
+        type: choice
+        options:
+          - single
+          - parallel
+          - sleep
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-ondemand
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "scenario=${{ inputs.scenario }}"
+
+  single:
+    if: inputs.scenario == 'single'
+    needs: gate
+    runs-on:
+      - self-hosted
+      - macOS
+      - ARM64
+      - utsusemi-ondemand-e2e
+    steps:
+      - run: |
+          set -euo pipefail
+          echo "run_id=${{ github.run_id }}-${{ github.run_attempt }}"
+          date -u +%Y-%m-%dT%H:%M:%SZ
+
+  parallel_a:
+    if: inputs.scenario == 'parallel'
+    needs: gate
+    runs-on:
+      - self-hosted
+      - macOS
+      - ARM64
+      - utsusemi-ondemand-e2e
+    steps:
+      - run: echo "parallel_a ${{ github.run_id }}"
+
+  parallel_b:
+    if: inputs.scenario == 'parallel'
+    needs: gate
+    runs-on:
+      - self-hosted
+      - macOS
+      - ARM64
+      - utsusemi-ondemand-e2e
+    steps:
+      - run: echo "parallel_b ${{ github.run_id }}"
+
+  sleep_job:
+    if: inputs.scenario == 'sleep'
+    needs: gate
+    runs-on:
+      - self-hosted
+      - macOS
+      - ARM64
+      - utsusemi-ondemand-e2e
+    steps:
+      - run: sleep 120

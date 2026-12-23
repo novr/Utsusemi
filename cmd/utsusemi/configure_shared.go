@@ -226,6 +226,9 @@ func applySharedConfigOptions(cmd *cobra.Command, opts sharedConfigOptions, cfg 
 	if cmd.Flags().Changed("runner-version") {
 		cfg.RunnerVersion = opts.runnerVer
 	}
+	if cmd.Flags().Changed("pool-mode") {
+		cfg.PoolMode = opts.poolMode
+	}
 	if cmd.Flags().Changed("pool-size") {
 		cfg.PoolSize = opts.poolSize
 	}

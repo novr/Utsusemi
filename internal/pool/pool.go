@@ -17,6 +17,7 @@ import (
 	"github.com/novr/utsusemi/internal/provider"
 	"github.com/novr/utsusemi/internal/registrar"
 	"github.com/novr/utsusemi/internal/runtimeconfig"
+	scalesetpkg "github.com/novr/utsusemi/internal/scaleset"
 	"github.com/novr/utsusemi/internal/spawn"
 	"github.com/novr/utsusemi/internal/target"
 )
@@ -30,7 +31,7 @@ type Options struct {
 	Notifier   notify.Notifier
 	StuckAfter time.Duration
 	Now        func() time.Time
-	Forwarder  spawn.ProxyForwarder
+	Forwarder spawn.ProxyForwarder
 }
 
 type Pool struct {
@@ -66,6 +67,13 @@ type Pool struct {
 	inFlight              sync.WaitGroup
 	inFlightVMs           map[string]struct{}
 	slotControls          map[string]*spawn.SlotControl
+	scaleSet              *scalesetpkg.Service
+
+	assignedJobs       int
+	scaleSetNeed       int
+	scaleSetConnected  bool
+	exitedUnconfirmed  map[string]time.Time
+	jobCompleted       map[string]struct{}
 }
 
 func New(cfg *config.Config, tgt target.Target, vmProvider provider.VMProvider, reg registrar.RunnerRegistrar, logger *slog.Logger) *Pool {
@@ -87,7 +95,7 @@ func NewWithOptions(opts Options) *Pool {
 	leases := lease.NewRegistry(cfg.StateDir)
 	hostID := hostid.Load(cfg.StateDir)
 	effectivePrefix := cfg.VMNamePrefix + hostID + "-"
-	return &Pool{
+	p := &Pool{
 		cfg:       cfg,
 		tgt:       opts.Target,
 		provider:  opts.Provider,
@@ -113,9 +121,25 @@ func NewWithOptions(opts Options) *Pool {
 		}),
 		effectivePrefix: effectivePrefix,
 		fatalCh:         make(chan error, 1),
-		inFlightVMs:     make(map[string]struct{}),
-		slotControls:    make(map[string]*spawn.SlotControl),
+		inFlightVMs:       make(map[string]struct{}),
+		slotControls:      make(map[string]*spawn.SlotControl),
+		exitedUnconfirmed: make(map[string]time.Time),
+		jobCompleted:      make(map[string]struct{}),
 	}
+	if cfg.PoolMode == config.PoolModeOnDemand {
+		svc, err := scalesetpkg.NewService(scalesetpkg.Options{
+			Config: cfg,
+			Target: opts.Target,
+			Logger: logger,
+		})
+		if err != nil {
+			logger.Error("scale set service init failed", "error", err)
+		} else {
+			svc.BindScaler(p)
+			p.scaleSet = svc
+		}
+	}
+	return p
 }
 
 func (p *Pool) Run(ctx context.Context) error {
@@ -132,6 +156,30 @@ func (p *Pool) Run(ctx context.Context) error {
 	p.session = session
 	p.spawner.SetSession(session)
 
+	scalesetpkg.DeleteStaleOnWarm(ctx, p.cfg, nil, p.logger)
+
+	if p.onDemand() && p.scaleSet == nil {
+		return fmt.Errorf("on_demand requires scale set service")
+	}
+	if p.scaleSet != nil {
+		p.scaleSet.SetPausedCheck(p.scaleSetShouldPause)
+		reg, err := p.scaleSet.EnsureRegistered(ctx)
+		if err != nil {
+			return err
+		}
+		p.registrar = reg
+		p.spawner.SetRegistrar(reg)
+		go func() {
+			if err := p.scaleSet.Run(ctx); err != nil && ctx.Err() == nil {
+				if registrar.IsUnauthorized(err) {
+					p.reportFatal(err)
+					return
+				}
+				p.logger.Warn("scale set listener stopped", "error", err)
+			}
+		}()
+	}
+
 	if err := p.startupReclaim(ctx); err != nil {
 		if registrar.IsUnauthorized(err) {
 			return err
@@ -142,12 +190,15 @@ func (p *Pool) Run(ctx context.Context) error {
 	p.scrubDrainControl()
 
 	p.logger.Info("pool loop started",
+		"pool_mode", p.cfg.PoolMode,
 		"pool_size", p.cfg.PoolSize,
 		"check_interval", p.cfg.PoolCheckInterval.Duration().String(),
 		"reconciliation_interval", p.cfg.ReconciliationInterval.Duration().String(),
 		"effective_prefix", p.effectivePrefix,
 	)
-	p.tick(ctx)
+	if !p.onDemand() {
+		p.tick(ctx)
+	}
 
 	ticker := time.NewTicker(p.cfg.PoolCheckInterval.Duration())
 	defer ticker.Stop()
@@ -226,11 +277,12 @@ func (p *Pool) tick(ctx context.Context) {
 		p.mu.Unlock()
 		return
 	}
-	if p.warming > 0 {
+	if !p.onDemand() && p.warming > 0 {
 		p.mu.Unlock()
 		return
 	}
-	if p.active >= p.cfg.PoolSize {
+	limit := p.spawnLimitLocked()
+	if p.active >= limit {
 		p.mu.Unlock()
 		return
 	}
@@ -297,6 +349,9 @@ func (p *Pool) tick(ctx context.Context) {
 		result, err := p.spawner.Run(ctx, vmName, ctrl, onIdleReady)
 		if result.ReachedReady {
 			p.noteReadyOK()
+		}
+		if result.ClaimedJob {
+			p.noteRunnerExited(vmName, true)
 		}
 		if err != nil {
 			if registrar.IsUnauthorized(err) {
@@ -411,6 +466,9 @@ func (p *Pool) evaluateAlerts(ctx context.Context) {
 		Held:                  p.phase == phaseHeld || p.phase == phasePoolDrain,
 		LastSpawnErr:          p.lastSpawnErr,
 		ConsecutiveReadyFails: p.consecutiveReadyFails,
+		OnDemand:              p.onDemand(),
+		Demand:                p.scaleSetNeed,
+		ScaleSetConnected:     p.scaleSetConnected,
 	}
 	p.mu.Unlock()
 	p.monitor.Evaluate(ctx, state)

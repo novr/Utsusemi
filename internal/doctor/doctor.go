@@ -25,6 +25,7 @@ import (
 	"github.com/novr/utsusemi/internal/registrar"
 	"github.com/novr/utsusemi/internal/runnercache"
 	"github.com/novr/utsusemi/internal/runnerrelease"
+	"github.com/novr/utsusemi/internal/scaleset"
 	"github.com/novr/utsusemi/internal/spawn"
 	"github.com/novr/utsusemi/internal/target"
 )
@@ -135,8 +136,20 @@ func Collect(ctx context.Context, in Input) Report {
 	checkProxyForward(ctx, in, add)
 	checkMultiHost(ctx, in, host, add)
 	checkAlerts(store, add)
+	checkScaleSetAPI(ctx, in, store, add)
 
 	return Report{Checks: checks}
+}
+
+func checkScaleSetAPI(ctx context.Context, in Input, store keychain.Store, add func(string, Status, string)) {
+	if in.Cfg == nil || in.Cfg.PoolMode != config.PoolModeOnDemand {
+		return
+	}
+	if err := scaleset.CheckAPI(ctx, in.Cfg, in.Target, store); err != nil {
+		add("scale_set", StatusFail, err.Error())
+		return
+	}
+	add("scale_set", StatusOK, "scale set API reachable")
 }
 
 func checkProxyDNS(ctx context.Context, in Input, add func(string, Status, string)) {

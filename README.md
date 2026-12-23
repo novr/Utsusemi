@@ -173,7 +173,8 @@ Edit `config.yaml` after `configure` with `utsusemi configure edit` (shared flag
 
 | Key | Default | Notes |
 |-----|---------|-------|
-| `pool_size` | `1` | Upper bound is provider-specific (`utsusemi status` shows `max`; Tart is 2). Status `draining` is lease-less running VMs — not counted toward `pool_size`. Operator recycle is `pool_drain` (`utsusemi drain`). Cold starts are staggered (at most one overlapping clone/boot) so Tart boots do not pile up. |
+| `pool_mode` | `warm` | `warm` keeps idle-ready runners up to `pool_size`. `on_demand` uses GitHub runner scale sets (long-poll) and starts VMs only when jobs are assigned (`registration.mode: github_pat` only; workflows must target the scale set labels). Cold start latency applies on each job while idle. |
+| `pool_size` | `1` | Upper bound is provider-specific (`utsusemi status` shows `max`; Tart is 2). In `on_demand`, caps concurrent spawns per host. Status `draining` is lease-less running VMs — not counted toward `pool_size`. Operator recycle is `pool_drain` (`utsusemi drain`). Cold starts are staggered in `warm` mode (at most one overlapping clone/boot) so Tart boots do not pile up. |
 | `pool_check_interval` | `30s` | How often the pool looks for a free slot. Lengthening this alone does not prevent mid-bootstrap overlap; stagger (above) does. |
 | `reclaim_policy` | `grace` | `soft` — do not reclaim running VMs for staleness (restart-friendly; at capacity may still reclaim); `grace` — reclaim stale after `reclaim_grace`; `hard` — reclaim stale immediately |
 | `reclaim_grace` | `15m` | When `reclaim_policy` is `grace` |
@@ -228,6 +229,18 @@ When on, host job step processes see `UTSUSEMI_ACTION_CACHE=1` (`printenv` / Nod
 This is **not** GitHub’s 10GB / 7-day / branch ACL cache. Entries are keyed by a best-effort repo namespace from the job token (signature is not verified). Every job on the agent shares one host store and can read or write any namespace — treat the host as one trust boundary. Prefer a single-repo target when isolation matters.
 
 Guest blob uploads go to `http://127.0.0.1:19527`. If the job inherits `http_proxy` / `HTTPS_PROXY` (or `system_proxy`) that does not exclude loopback, Azure SDK uploads may fail or bypass the local store — keep `127.0.0.1` / `localhost` in the proxy bypass list when using both.
+
+#### On-demand manual E2E
+
+Manual check for `pool_mode: on_demand` (not a CI gate): [`e2e/ondemand-config.yaml`](e2e/ondemand-config.yaml) (label `utsusemi-ondemand-e2e`; `state_dir: e2e/.state-ondemand`). Stop any other agent using the same Keychain service, then:
+
+```bash
+utsusemi run --config e2e/ondemand-config.yaml --log
+gh workflow run ondemand-e2e.yaml --repo novr/Utsusemi -f scenario=single
+gh run watch --repo novr/Utsusemi
+```
+
+`utsusemi clean --config e2e/ondemand-config.yaml` removes VMs, runners, and the runner scale set for that host.
 
 #### Pre-installed runner (low-latency)
 

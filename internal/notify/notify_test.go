@@ -145,6 +145,56 @@ func TestResolveWebhookURLMissing(t *testing.T) {
 	}
 }
 
+func TestMonitorOnDemandDisconnectWithoutDemandInactive(t *testing.T) {
+	rec := &recordingNotifier{}
+	var now atomic.Value
+	now.Store(time.Unix(0, 0))
+	m := NewMonitor(MonitorOptions{
+		Notifier:   rec,
+		StuckAfter: time.Minute,
+		Now:        func() time.Time { return now.Load().(time.Time) },
+	})
+
+	now.Store(time.Unix(0, 0).Add(2 * time.Minute))
+	m.Evaluate(context.Background(), Snapshot{
+		OnDemand:          true,
+		PoolSize:          1,
+		ScaleSetConnected: false,
+		Demand:            0,
+	})
+	if len(rec.codes()) != 0 {
+		t.Fatalf("reconnect idle must not alert: %v", rec.codes())
+	}
+}
+
+func TestMonitorOnDemandDisconnectWithDemandFires(t *testing.T) {
+	rec := &recordingNotifier{}
+	var now atomic.Value
+	now.Store(time.Unix(0, 0))
+	m := NewMonitor(MonitorOptions{
+		Notifier:   rec,
+		StuckAfter: time.Minute,
+		Now:        func() time.Time { return now.Load().(time.Time) },
+	})
+
+	m.Evaluate(context.Background(), Snapshot{
+		OnDemand:          true,
+		PoolSize:          2,
+		ScaleSetConnected: false,
+		Demand:            1,
+	})
+	now.Store(time.Unix(0, 0).Add(time.Minute))
+	m.Evaluate(context.Background(), Snapshot{
+		OnDemand:          true,
+		PoolSize:          2,
+		ScaleSetConnected: false,
+		Demand:            1,
+	})
+	if got := rec.codes(); len(got) != 1 || got[0] != CodePoolStuck {
+		t.Fatalf("codes=%v", got)
+	}
+}
+
 func TestMonitorPoolStuckDedupeAndClear(t *testing.T) {
 	rec := &recordingNotifier{}
 	var now atomic.Value

@@ -17,6 +17,7 @@ import (
 	"github.com/novr/utsusemi/internal/provider"
 	"github.com/novr/utsusemi/internal/runnercache"
 	"github.com/novr/utsusemi/internal/runtimeconfig"
+	"github.com/novr/utsusemi/internal/scaleset"
 	"github.com/novr/utsusemi/internal/spawn"
 	"github.com/novr/utsusemi/internal/target"
 	"github.com/novr/utsusemi/internal/timefmt"
@@ -54,6 +55,7 @@ type Report struct {
 	Draining             []string            `json:"draining"`
 	PoolDrain            *PoolDrainInfo      `json:"pool_drain,omitempty"`
 	PoolStop             *PoolStopInfo       `json:"pool_stop,omitempty"`
+	ScaleSet             *ScaleSetInfo       `json:"scale_set,omitempty"`
 	Health               HealthInfo          `json:"health"`
 	Credential           credentialview.Info `json:"credential"`
 }
@@ -71,6 +73,14 @@ type PoolDrainInfo struct {
 
 // PoolStopInfo is the operator hold requested by `utsusemi stop`.
 // State is "running" while draining, "held" after active=0 with the agent still up.
+type ScaleSetInfo struct {
+	Connected bool   `json:"connected"`
+	Assigned  int    `json:"assigned_jobs"`
+	Need      int    `json:"need"`
+	LastError string `json:"last_error,omitempty"`
+	ScaleSetID int   `json:"scale_set_id,omitempty"`
+}
+
 type PoolStopInfo struct {
 	State     string `json:"state"`
 	RequestID string `json:"request_id,omitempty"`
@@ -88,6 +98,7 @@ type RuntimeInfo struct {
 	Target            string   `json:"target,omitempty"`
 	BaseImage         string   `json:"base_image,omitempty"`
 	RunnerVersion     string   `json:"runner_version,omitempty"`
+	PoolMode          string   `json:"pool_mode,omitempty"`
 	PoolSize          int      `json:"pool_size,omitempty"`
 	Labels            []string `json:"labels,omitempty"`
 	ReclaimPolicy     string   `json:"reclaim_policy,omitempty"`
@@ -308,6 +319,7 @@ func Collect(ctx context.Context, in Input) (Report, error) {
 		StateDir:             stateDir,
 		Host:                 HostInfo{ID: host.ID, Hostname: host.Hostname, LocalHostName: host.LocalHostName, EffectivePrefix: host.EffectivePrefix, Warnings: host.Warnings},
 		Runtime:              runtimeInfo,
+		ScaleSet:             loadScaleSetInfo(stateDir, in.Cfg),
 		RunnerVersion:        runnerInfo,
 		RunnerCache:          runnerCache,
 		Mounts:               mounts,
@@ -322,6 +334,23 @@ func Collect(ctx context.Context, in Input) (Report, error) {
 		Health:               health,
 		Credential:           cred,
 	}, nil
+}
+
+func loadScaleSetInfo(stateDir string, cfg *config.Config) *ScaleSetInfo {
+	if cfg == nil || cfg.PoolMode != config.PoolModeOnDemand {
+		return nil
+	}
+	st, ok := scaleset.LoadStatus(stateDir)
+	if !ok {
+		return nil
+	}
+	return &ScaleSetInfo{
+		Connected:  st.Connected,
+		Assigned:   st.Assigned,
+		Need:       st.Need,
+		LastError:  st.LastError,
+		ScaleSetID: st.ScaleSetID,
+	}
 }
 
 func loadPoolDrain(stateDir string) *PoolDrainInfo {
@@ -396,6 +425,7 @@ func loadRuntimeInfo(stateDir string, agent AgentInfo, session *lease.AgentSessi
 		Target:            snap.Target,
 		BaseImage:         snap.BaseImage,
 		RunnerVersion:     snap.RunnerVersion,
+		PoolMode:          snap.PoolMode,
 		PoolSize:          snap.PoolSize,
 		Labels:            snap.Labels,
 		ReclaimPolicy:     snap.ReclaimPolicy,

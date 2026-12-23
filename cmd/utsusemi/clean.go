@@ -1,12 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/novr/utsusemi/internal/instancelock"
+	"github.com/novr/utsusemi/internal/keychain"
+	"github.com/novr/utsusemi/internal/scaleset"
 )
 
 func newCleanCmd() *cobra.Command {
@@ -33,6 +36,8 @@ func newCleanCmd() *cobra.Command {
 			}
 
 			vms, runnerIDs, err := ag.PurgeAll(cmd.Context(), dryRun)
+			scaleReg, hasScaleSet := scaleset.LoadRegistration(rt.Config.StateDir)
+			var scaleErr error
 
 			if dryRun {
 				if err != nil {
@@ -45,7 +50,17 @@ func newCleanCmd() *cobra.Command {
 				for _, id := range runnerIDs {
 					fmt.Printf("  runner %d\n", id)
 				}
+				if hasScaleSet {
+					fmt.Printf("  scale_set id=%d name=%s\n", scaleReg.ScaleSetID, scaleReg.Name)
+				}
 				return nil
+			}
+
+			if hasScaleSet {
+				scaleErr = scaleset.DeleteRegistered(cmd.Context(), rt.Config, keychain.New())
+				if scaleErr != nil {
+					fmt.Printf("scale set delete failed: %v\n", scaleErr)
+				}
 			}
 
 			// Always print what was actually deleted before returning any error,
@@ -63,7 +78,7 @@ func newCleanCmd() *cobra.Command {
 					}
 				}
 			}
-			return err
+			return errors.Join(err, scaleErr)
 		},
 	}
 

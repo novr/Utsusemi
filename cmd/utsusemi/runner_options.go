@@ -20,6 +20,7 @@ type sharedConfigOptions struct {
 	labels        string
 	baseImage     string
 	runnerVer     string
+	poolMode      string
 	poolSize      int
 	mounts        []string
 	softnet       bool
@@ -34,6 +35,9 @@ func (o sharedConfigOptions) apply(cfg *config.Config) {
 	cfg.Provider = "tart"
 	cfg.BaseImage = o.baseImage
 	cfg.RunnerVersion = o.runnerVer
+	if o.poolMode != "" {
+		cfg.PoolMode = o.poolMode
+	}
 	cfg.PoolSize = o.poolSize
 	cfg.Mounts = normalizeMounts(o.mounts)
 	cfg.Softnet = o.softnet
@@ -47,6 +51,7 @@ var sharedConfigFlagNames = []string{
 	"labels",
 	"base-image",
 	"runner-version",
+	"pool-mode",
 	"pool-size",
 	"mounts",
 	"softnet",
@@ -60,6 +65,7 @@ func addSharedConfigFlags(cmd *cobra.Command, opts *sharedConfigOptions) {
 	cmd.Flags().StringVar(&opts.labels, "labels", defaultLabels, "comma-separated runner labels")
 	cmd.Flags().StringVar(&opts.baseImage, "base-image", defaultBaseImage, "base image used to create runner VMs")
 	cmd.Flags().StringVar(&opts.runnerVer, "runner-version", defaultRunnerVersion, "actions runner version, or latest to resolve and pin at configure time")
+	cmd.Flags().StringVar(&opts.poolMode, "pool-mode", config.DefaultPoolMode, "pool mode: warm or on_demand")
 	cmd.Flags().IntVar(&opts.poolSize, "pool-size", defaultPoolSize, "pool size")
 	cmd.Flags().StringArrayVar(&opts.mounts, "mounts", nil, "host directory share for Tart --dir (repeatable; --mounts= clears)")
 	cmd.Flags().BoolVar(&opts.softnet, "softnet", false, "use Softnet networking (disable with --softnet=false)")

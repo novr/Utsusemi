@@ -178,6 +178,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		"target", a.tgt.String(),
 		"base_image", a.cfg.BaseImage,
 		"runner_version", a.cfg.RunnerVersion,
+		"pool_mode", a.cfg.PoolMode,
 		"pool_size", a.cfg.PoolSize,
 		"labels", a.cfg.Labels,
 		"state_dir", a.cfg.StateDir,

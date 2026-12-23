@@ -20,6 +20,7 @@ type Snapshot struct {
 	Target            string    `json:"target"`
 	BaseImage         string    `json:"base_image"`
 	RunnerVersion     string    `json:"runner_version"`
+	PoolMode          string    `json:"pool_mode,omitempty"`
 	PoolSize          int       `json:"pool_size"`
 	Labels            []string  `json:"labels,omitempty"`
 	ReclaimPolicy     string    `json:"reclaim_policy,omitempty"`
@@ -78,6 +79,7 @@ func FromConfig(cfg *config.Config, agentID string) Snapshot {
 		Target:               tgt,
 		BaseImage:            cfg.BaseImage,
 		RunnerVersion:        cfg.RunnerVersion,
+		PoolMode:             cfg.PoolMode,
 		PoolSize:             cfg.PoolSize,
 		Labels:               labels,
 		ReclaimPolicy:        cfg.ReclaimPolicy,
