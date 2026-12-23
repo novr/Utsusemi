@@ -117,8 +117,25 @@ func isRetryable(err error) bool {
 }
 
 func IsUnauthorized(err error) bool {
-	apiErr, ok := asAPIError(err)
-	return ok && apiErr.StatusCode == http.StatusUnauthorized
+	if apiErr, ok := asAPIError(err); ok && apiErr.StatusCode == http.StatusUnauthorized {
+		return true
+	}
+	return errors.Is(err, unauthorizedSentinel{})
+}
+
+// unauthorizedSentinel wraps non-REST unauthorized errors (e.g. scale set API).
+type unauthorizedSentinel struct{}
+
+func (unauthorizedSentinel) Error() string { return "unauthorized" }
+
+func Unauthorized(err error) error {
+	if err == nil {
+		return nil
+	}
+	if IsUnauthorized(err) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", unauthorizedSentinel{}, err)
 }
 
 func IsNotFound(err error) bool {

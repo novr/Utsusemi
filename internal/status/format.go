@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/novr/utsusemi/internal/config"
 	"github.com/novr/utsusemi/internal/credentialview"
 )
 
@@ -40,6 +41,9 @@ func FormatText(r Report) string {
 			}
 			if r.Runtime.RunnerVersion != "" {
 				fmt.Fprintf(&b, "  runner_version: %s\n", r.Runtime.RunnerVersion)
+			}
+			if r.Runtime.PoolMode != "" && r.Runtime.PoolMode != config.DefaultPoolMode {
+				fmt.Fprintf(&b, "  pool_mode: %s\n", r.Runtime.PoolMode)
 			}
 			if r.Runtime.PoolSize > 0 {
 				fmt.Fprintf(&b, "  pool_size: %d\n", r.Runtime.PoolSize)
@@ -173,6 +177,21 @@ func FormatText(r Report) string {
 		}
 		if r.PoolStop.Error != "" {
 			fmt.Fprintf(&b, " error=%s", r.PoolStop.Error)
+		}
+		b.WriteByte('\n')
+	}
+
+	if r.ScaleSet != nil {
+		conn := "disconnected"
+		if r.ScaleSet.Connected {
+			conn = "connected"
+		}
+		fmt.Fprintf(&b, "scale_set: %s assigned=%d need=%d", conn, r.ScaleSet.Assigned, r.ScaleSet.Need)
+		if r.ScaleSet.ScaleSetID > 0 {
+			fmt.Fprintf(&b, " id=%d", r.ScaleSet.ScaleSetID)
+		}
+		if r.ScaleSet.LastError != "" {
+			fmt.Fprintf(&b, " error=%s", r.ScaleSet.LastError)
 		}
 		b.WriteByte('\n')
 	}

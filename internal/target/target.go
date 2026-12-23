@@ -107,6 +107,18 @@ func (t Target) Validate() error {
 	return nil
 }
 
+// GitHubConfigURL is the URL passed to the Actions scale set client.
+func GitHubConfigURL(t Target) (string, error) {
+	switch t.Type {
+	case TypeOrg:
+		return "https://github.com/" + t.Org, nil
+	case TypeRepo:
+		return fmt.Sprintf("https://github.com/%s/%s", t.Owner, t.Repo), nil
+	default:
+		return "", fmt.Errorf("unknown target type %q", t.Type)
+	}
+}
+
 func RequireOrg(tgt Target) error {
 	if tgt.Type != TypeOrg {
 		return fmt.Errorf("broker supports organization targets only")

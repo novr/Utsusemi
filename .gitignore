@@ -2,9 +2,11 @@
 /config.yaml
 /.local-smoke/
 /.local-smoke-log/
+/.local/
 /bin/
 /dist/
 /e2e/.state/
+/e2e/.state-ondemand/
 utsusemi_*_darwin.tar.gz
 checksums.txt
 *.test

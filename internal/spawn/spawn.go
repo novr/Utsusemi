@@ -98,6 +98,12 @@ func (s *Spawner) SetSession(session *lease.AgentSession) {
 	s.session = session
 }
 
+func (s *Spawner) SetRegistrar(reg registrar.RunnerRegistrar) {
+	if reg != nil {
+		s.opts.Registrar = reg
+	}
+}
+
 // Run runs one VM lifecycle. onIdleReady is invoked at most once when the
 // runner is idle-ready: Listening marker, claim marker, or listeningGrace
 // after job ExecStdin starts. Early failures do not call it — the pool

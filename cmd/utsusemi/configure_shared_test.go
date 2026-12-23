@@ -805,3 +805,12 @@ func TestMergeConfigureConfigLatestResolveError(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestValidatePoolModeRejectsUnknown(t *testing.T) {
+	if err := validatePoolMode("burst"); err == nil {
+		t.Fatal("expected error")
+	}
+	if err := validatePoolMode(config.PoolModeOnDemand); err != nil {
+		t.Fatal(err)
+	}
+}

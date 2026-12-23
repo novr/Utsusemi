@@ -30,6 +30,10 @@ const (
 	DefaultCredentialService      = "utsusemi-credential"
 	DefaultHostedAppBrokerURL     = "https://utsusemi.duckdns.org"
 	DefaultCredentialAccount      = "utsusemi"
+
+	PoolModeWarm     = "warm"
+	PoolModeOnDemand = "on_demand"
+	DefaultPoolMode  = PoolModeWarm
 )
 
 type Duration time.Duration
@@ -74,6 +78,7 @@ type Config struct {
 	Provider               string            `yaml:"provider"`
 	BaseImage              string            `yaml:"base_image"`
 	RunnerVersion          string            `yaml:"runner_version"`
+	PoolMode               string            `yaml:"pool_mode,omitempty"`
 	PoolSize               int               `yaml:"pool_size"`
 	PoolCheckInterval      Duration          `yaml:"pool_check_interval"`
 	ReconciliationInterval Duration          `yaml:"reconciliation_interval"`
@@ -110,6 +115,9 @@ func Load(path string) (*Config, error) {
 }
 
 func applyDefaults(cfg *Config) {
+	if cfg.PoolMode == "" {
+		cfg.PoolMode = DefaultPoolMode
+	}
 	if cfg.PoolCheckInterval == 0 {
 		cfg.PoolCheckInterval = Duration(DefaultPoolCheckInterval)
 	}

@@ -173,7 +173,8 @@ Edit `config.yaml` after `configure` with `utsusemi configure edit` (shared flag
 
 | Key | Default | Notes |
 |-----|---------|-------|
-| `pool_size` | `1` | Upper bound is provider-specific (`utsusemi status` shows `max`; Tart is 2). Status `draining` is lease-less running VMs — not counted toward `pool_size`. Operator recycle is `pool_drain` (`utsusemi drain`). Cold starts are staggered (at most one overlapping clone/boot) so Tart boots do not pile up. |
+| `pool_mode` | `warm` | `warm` keeps idle-ready runners up to `pool_size`. `on_demand` uses GitHub runner scale sets (long-poll) and starts VMs only when jobs are assigned (`registration.mode: github_pat` only; workflows must target the scale set labels). Cold start latency applies on each job while idle. Manual E2E: [`e2e/README.md`](e2e/README.md#pool_mode-on_demand). |
+| `pool_size` | `1` | Upper bound is provider-specific (`utsusemi status` shows `max`; Tart is 2). In `on_demand`, caps concurrent spawns per host. Status `draining` is lease-less running VMs — not counted toward `pool_size`. Operator recycle is `pool_drain` (`utsusemi drain`). Cold starts are staggered in `warm` mode (at most one overlapping clone/boot) so Tart boots do not pile up. |
 | `pool_check_interval` | `30s` | How often the pool looks for a free slot. Lengthening this alone does not prevent mid-bootstrap overlap; stagger (above) does. |
 | `reclaim_policy` | `grace` | `soft` — do not reclaim running VMs for staleness (restart-friendly; at capacity may still reclaim); `grace` — reclaim stale after `reclaim_grace`; `hard` — reclaim stale immediately |
 | `reclaim_grace` | `15m` | When `reclaim_policy` is `grace` |

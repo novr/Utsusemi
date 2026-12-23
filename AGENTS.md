@@ -5,6 +5,7 @@ Maintainer and agent reference. User-facing docs live in [README.md](README.md) 
 ## Architecture boundaries
 
 - **Ephemeral VMs**: each `spawn.Run` clones a VM, runs one Actions job, and tears down both VM and GitHub runner. Do not retain long-lived runner VMs.
+- **Pool modes**: `pool_mode: warm` keeps idle-ready runners up to `pool_size` (staggered cold starts). `pool_mode: on_demand` uses GitHub runner scale sets (long-poll) and spawns only when jobs are assigned, capped by `pool_size`. `on_demand` requires `registration.mode: github_pat` (`hosted_app` rejected at validate). Scale set registration, listener, and JIT wrapping live in `internal/scaleset`; do not branch on `registration.mode` inside pool spawn loops.
 - **Layering**:
   - `cmd/utsusemi`: CLI wiring only (no pool logic, Tart commands, or OAuth/device-flow logic).
   - `internal/app`: runtime assembly (provider construction, config validation, registrar setup).
@@ -20,6 +21,8 @@ Maintainer and agent reference. User-facing docs live in [README.md](README.md) 
 |------|------|------|
 | Agent | `{StateDir}/utsusemi.lock` | Non-blocking exclusive flock held for `agent.Run`. `clean` must acquire it (agent stopped). `drain`, `stop`, `broker`, and `pull runner` must **not** take it; `pull image` probes it briefly and hands off to a per-ref image lock (`AcquireImage`) before `SyncImage`. |
 | Credential refresh | `{StateDir}/credential.refresh.lock` | Blocking flock inside `hostcredential.Manager.EnsureFresh` so `validate` and `run` can refresh safely in parallel. |
+
+- `utsusemi clean` removes registered runner scale sets when `{StateDir}/scaleset.json` exists (after VM/runner purge).
 
 ## Credentials and registration modes
 
@@ -50,6 +53,9 @@ Maintainer and agent reference. User-facing docs live in [README.md](README.md) 
   - `Formula/utsusemi.rb` installs shell completions via `generate_completions_from_executable(bin/"utsusemi", shell_parameter_format: :cobra)`.
 
 ## Verification
+
+- **Go 1.27** (`go.mod`), with `github.com/actions/scaleset` for `pool_mode: on_demand`.
+- Manual E2E procedures: [`e2e/README.md`](e2e/README.md) (`action_cache` and `on_demand`).
 
 ```bash
 make test && make build && make worker-test

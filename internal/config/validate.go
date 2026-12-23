@@ -62,6 +62,9 @@ func Validate(cfg *Config, p provider.VMProvider) (target.Target, error) {
 	if err := validateRegistration(cfg.Registration); err != nil {
 		return target.Target{}, err
 	}
+	if err := validatePoolMode(cfg); err != nil {
+		return target.Target{}, err
+	}
 	if cfg.SpawnTimeout.Duration() > cfg.JobTimeout.Duration() {
 		return target.Target{}, fmt.Errorf("spawn_timeout must not exceed job_timeout")
 	}
@@ -88,6 +91,9 @@ func Validate(cfg *Config, p provider.VMProvider) (target.Target, error) {
 	}
 	if cfg.Registration.Mode == ModeHostedApp && tgt.Type != target.TypeOrg {
 		return target.Target{}, fmt.Errorf("hosted_app requires an organization target")
+	}
+	if cfg.PoolMode == PoolModeOnDemand && tgt.Type != target.TypeOrg {
+		return target.Target{}, fmt.Errorf("pool_mode %q requires an organization target", PoolModeOnDemand)
 	}
 	if err := validateEnv(cfg.Env); err != nil {
 		return target.Target{}, err
@@ -134,6 +140,20 @@ func validateEnv(env map[string]string) error {
 }
 
 // ValidateBrokerURL checks hosted app broker URLs (https, or loopback http).
+func validatePoolMode(cfg *Config) error {
+	switch cfg.PoolMode {
+	case PoolModeWarm:
+		return nil
+	case PoolModeOnDemand:
+		if cfg.Registration.Mode != ModeGitHubPAT {
+			return fmt.Errorf("pool_mode %q requires registration.mode %q", PoolModeOnDemand, ModeGitHubPAT)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported pool_mode %q (use %q or %q)", cfg.PoolMode, PoolModeWarm, PoolModeOnDemand)
+	}
+}
+
 func ValidateBrokerURL(brokerURL string) error {
 	u, err := url.Parse(strings.TrimSpace(brokerURL))
 	if err != nil || u.Scheme == "" || u.Host == "" {

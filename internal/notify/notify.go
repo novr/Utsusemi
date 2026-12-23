@@ -193,6 +193,9 @@ type Snapshot struct {
 	Held                  bool // pool intentionally not filling (drain wait or stop hold); suppress stuck/ready alerts
 	LastSpawnErr          string
 	ConsecutiveReadyFails int
+	OnDemand              bool
+	Demand                int
+	ScaleSetConnected     bool
 }
 
 // Clock selects how a Rule measures time-to-fire.
@@ -259,6 +262,15 @@ func defaultRules() []Rule {
 			ClearFiredWhenInactive: false,
 			Active: func(s Snapshot) bool {
 				if s.Held || s.LowDisk || s.PoolSize <= 0 {
+					return false
+				}
+				if s.OnDemand {
+					if !s.ScaleSetConnected {
+						return s.Demand > 0
+					}
+					if s.Demand > 0 && s.Active < s.Demand {
+						return true
+					}
 					return false
 				}
 				if s.Active == 0 {

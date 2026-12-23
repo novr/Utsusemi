@@ -27,6 +27,9 @@ func sharedFlagYAMLUpdates(cmd *cobra.Command, opts sharedConfigOptions) []confi
 	if cmd.Flags().Changed("runner-version") {
 		updates = append(updates, configYAMLUpdate{key: "runner_version", val: opts.runnerVer})
 	}
+	if cmd.Flags().Changed("pool-mode") {
+		updates = append(updates, configYAMLUpdate{key: "pool_mode", val: opts.poolMode})
+	}
 	if cmd.Flags().Changed("pool-size") {
 		updates = append(updates, configYAMLUpdate{key: "pool_size", val: opts.poolSize})
 	}
