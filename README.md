@@ -252,7 +252,7 @@ system_proxy:
     - "*.local"
 ```
 
-**`resolve_proxy_on_host: true`** resolves proxy hostnames from `env` (`http_proxy` / `https_proxy`, lower or upper case) and `system_proxy` on the host (`dscacheutil` on macOS) and injects `<ip> <host>` into the guest `/etc/hosts` before JIT registration. Use this when the host can resolve the proxy hostname (split DNS / VPN) but the Tart guest cannot. Requires passwordless `sudo` for the guest user.
+**`resolve_proxy_on_host: true`** resolves proxy hostnames from `env` (`http_proxy` / `https_proxy`, lower or upper case) and `system_proxy` on the host (`dscacheutil` on macOS) and injects `<ip> <host>` into the guest `/etc/hosts` before JIT registration. Use this when the host can resolve the proxy hostname (split DNS / VPN) but the Tart guest cannot. Resolve or inject failure fails the spawn; requires passwordless `sudo` for the guest user.
 
 ```yaml
 resolve_proxy_on_host: true
@@ -268,7 +268,7 @@ proxy_forward:
   system_proxy: true   # optional: also set the guest macOS system proxy
 ```
 
-Restart the agent after changing any of these keys.
+Restart the agent after changing any of these keys. If a runner logs `Runner connect error` and never reaches `Listening for Jobs` (or a claim) within about two minutes, the spawn fails and the JIT registration is deleted so the pool can replace the slot.
 
 ## Multi-host setup
 
