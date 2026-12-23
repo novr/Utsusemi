@@ -229,70 +229,46 @@ This is **not** GitHub’s 10GB / 7-day / branch ACL cache. Entries are keyed by
 
 Guest blob uploads go to `http://127.0.0.1:19527`. If the job inherits `http_proxy` / `HTTPS_PROXY` (or `system_proxy`) that does not exclude loopback, Azure SDK uploads may fail or bypass the local store — keep `127.0.0.1` / `localhost` in the proxy bypass list when using both.
 
-Manual check (not a CI gate): from the repository root, run the E2E agent via [`e2e/config.yaml`](e2e/config.yaml) (`action_cache` + label `utsusemi-e2e`; `state_dir: e2e/.state`), then:
-
-```bash
-utsusemi configure token --config e2e/config.yaml --repo novr/Utsusemi
-utsusemi run --config e2e/config.yaml --log
-gh workflow run e2e.yaml --repo novr/Utsusemi
-gh run watch --repo novr/Utsusemi
-```
-
-The workflow primes then restores across VM spawns and asserts a finalized entry exists under the guest mount (`utsusemi-action-cache`) so a GitHub cloud fallback cannot pass. Each job also requires process env `UTSUSEMI_ACTION_CACHE=1` with control path/addr vars unset.
-
 #### Pre-installed runner (low-latency)
 
 On agent start, Utsusemi caches `runner_version` under `{state_dir}/runner-cache/` and mounts it read-only (`utsusemi-runner-cache`) so each spawn does not download from GitHub. A matching runner already in the image skips install. Restart the agent after changing `runner_version` so the cache refreshes.
 
 Keep `runner_version` at GitHub’s current [Actions runner](https://github.com/actions/runner/releases) release (re-pin with `utsusemi configure edit --runner-version latest`). A stale runner can register then exit without claiming a job (`utsusemi doctor` **warns** when older than latest). Repeated `runner finished quickly without claiming a job` means that unclaimed-exit window — short successful jobs are not treated as this failure. Agent start still pulls `base_image`. `utsusemi pull image <image>` can fetch a ref earlier; the name a running agent will clone next has to wait until the agent is stopped. `pull runner` does not change `runner_version` (host cache installs the pinned version even when the image ships an older runner).
 
-> **Note:** Optional `env:` in `config.yaml` sets literal variables on the guest bootstrap / `run.sh` process (e.g. `http_proxy`). Keys must be `[A-Za-z_][A-Za-z0-9_]*`. No `$VAR` expansion; `RUNNER_*` keys are reserved. Do not put secrets in `config.yaml` — values appear on the guest process argv and are visible to every job on that agent.
->
-> The Actions runner inherits that process environment into **host** job step processes (`printenv` / `$http_proxy`). It does **not** add those keys to the workflow `env` context (`${{ env.NAME }}`), and job containers do not receive arbitrary host env automatically.
->
-> Keep app/SDK paths and repo-portable settings in workflow `env:` (even if a process `printenv` would also show a `config.env` value):
-> ```yaml
-> jobs:
->   build:
->     env:
->       ANDROID_HOME: /opt/homebrew/share/android-commandlinetools
-> ```
->
-> `{runner}/.env` is also loaded when `Runner.Listener` starts (including `run.sh --jitconfig`). Prefer `config.env` so host-wide settings are reapplied every spawn from the agent config instead of baking them into the VM image.
->
-> `env` is process environment only. URLSession / CFNetwork (SwiftPM `binaryTarget`) does not read `http_proxy`. Optional `system_proxy` sets the guest macOS system HTTP(S) proxy for those clients and does not change `config.env`. curl, git, and the runner tarball download still use `env`, or the host runner cache when the tarball is already there.
->
-> Values are `host:port`. At least one of `http` or `https` is required. Quote an IPv6 endpoint (`"[2001:db8::1]:443"`); unquoted `[` is a YAML sequence. `bypass` entries are hostnames or IPs, not CIDR; quote `"*.local"` and `"<local>"`. Omitting `bypass` leaves the image's existing exclusions. The guest user needs passwordless `sudo`. With `softnet: true` the guest cannot reach the host, so a proxy running there is unreachable. Restart the agent after changing this. It does not fix a missing host route, DNS, or a proxy that hangs after CONNECT.
->
-> ```yaml
-> system_proxy:
->   http: proxy.example:8080
->   https: proxy.example:8080
->   bypass:
->     - localhost
->     - 127.0.0.1
->     - "<local>"
->     - "*.local"
-> ```
->
-> When the **host** can resolve the proxy hostname but the Tart **guest** cannot (common with split DNS / VPN), set `resolve_proxy_on_host: true`. Each spawn resolves `http_proxy` / `https_proxy` / `HTTP_PROXY` / `HTTPS_PROXY` and `system_proxy` hostnames on the host (`dscacheutil` on macOS), then injects `<ip> <host>` into the guest `/etc/hosts` before JIT registration. Proxy URL hostnames, schemes, ports, and userinfo stay unchanged (TLS SNI / certificate names keep working). `no_proxy` is not rewritten. One address is injected (first IPv4 when any A exists, otherwise first AAAA). Failure to resolve or inject fails the spawn (no hostname fallback). The guest user needs passwordless `sudo` for this path even if you only use `config.env` (not only `system_proxy`). Corporate CA trust for an `https://` proxy remains a separate guest-image concern. Host-side DNS forwarding, TCP/TLS egress preflight, and guest CA install are out of scope. Restart the agent after changing this. Older binaries ignore the key. Edit via `utsusemi configure edit` (YAML); there is no dedicated CLI flag.
->
-> ```yaml
-> resolve_proxy_on_host: true
-> env:
->   https_proxy: http://proxy.example:8080
-> ```
->
-> When the guest cannot open TCP to the proxy directly (corporate ACL blocking Tart NAT source addresses, `softnet: true`, or host firewall restrictions), use `proxy_forward` instead of (or together with) `resolve_proxy_on_host`. For each VM, the agent starts a guest loopback listener (`utsusemi proxy-guest`) over `tart exec -i` and dials a fixed `upstream` from the host — the host opens no listening port, so macOS Application Firewall (including MDM-managed Macs) and `softnet` do not block it. `upstream` is required; omitted `listen` defaults to the guest loopback `127.0.0.1:8888` (and is not `127.0.0.1:19527` when `action_cache: true`). At runtime, missing `http_proxy` / `https_proxy` env keys are filled with the listen address; existing lower- or upper-case values are never overwritten. `no_proxy` defaults to `localhost,127.0.0.1` when absent. Set `proxy_forward.system_proxy: true` to opt in to the guest-wide macOS system proxy; it fills HTTP and HTTPS from listen and bypasses `localhost` / `127.0.0.1`. The legacy top-level `system_proxy: {}` form remains supported, while a top-level block that sets `http` or `https` is used exactly as written (it also wins over the nested flag). Binaries older than the release that added the nested flag ignore it. Defaults are runtime-only and are not written back to YAML. `upstream` may be a corporate `host:port` or `127.0.0.1:port` (local tinyproxy/squid). `localhost` is rejected — use `127.0.0.1`. Restart the agent after changing this. Not a generic open HTTP proxy: no PAC, no CONNECT termination without upstream, no proxy auth management.
->
-> ```yaml
-> # env proxy keys are filled automatically when absent
-> proxy_forward:
->   upstream: proxy.example:8080
->   system_proxy: true   # optional: also set the guest macOS system proxy
-> ```
->
-> Independently of that flag: if the runner logs `Runner connect error` and never reaches `Listening for Jobs` (or a claimed job) within about two minutes, the spawn fails, the JIT registration is deleted, and the pool can replace the slot. Transient errors that clear with `Runner reconnected.` or a later Listening/claim marker do not trigger this path.
+#### Environment and proxy
+
+**`env`** sets literal variables on the guest bootstrap / `run.sh` process (e.g. `http_proxy`). Keys must match `[A-Za-z_][A-Za-z0-9_]*`; no `$VAR` expansion; `RUNNER_*` keys are reserved. Do not put secrets in `config.yaml` — values are visible to every job on that agent. The Actions runner inherits them into host job step processes (`printenv` / `$http_proxy`), not into the workflow `env` context (`${{ env.NAME }}`) or job containers. Keep repo-portable settings (such as `ANDROID_HOME`) in workflow `env:`.
+
+**`system_proxy`** sets the guest macOS system HTTP(S) proxy for clients that ignore `http_proxy` (such as URLSession / CFNetwork / SwiftPM `binaryTarget`). Values are `host:port` (at least one of `http` or `https` required; quote IPv6 like `"[2001:db8::1]:443"` and wildcards like `"*.local"`, `"<local>"`). Omitting `bypass` keeps the image's existing exclusions. Requires passwordless `sudo` for the guest user. With `softnet: true`, a proxy on the host is unreachable from the guest.
+
+```yaml
+system_proxy:
+  http: proxy.example:8080
+  https: proxy.example:8080
+  bypass:
+    - localhost
+    - 127.0.0.1
+    - "<local>"
+    - "*.local"
+```
+
+**`resolve_proxy_on_host: true`** resolves proxy hostnames from `env` (`http_proxy` / `https_proxy`, lower or upper case) and `system_proxy` on the host (`dscacheutil` on macOS) and injects `<ip> <host>` into the guest `/etc/hosts` before JIT registration. Use this when the host can resolve the proxy hostname (split DNS / VPN) but the Tart guest cannot. Resolve or inject failure fails the spawn; requires passwordless `sudo` for the guest user.
+
+```yaml
+resolve_proxy_on_host: true
+env:
+  https_proxy: http://proxy.example:8080
+```
+
+**`proxy_forward`** tunnels guest loopback TCP connections over `tart exec -i` to a fixed `upstream` dialed from the host (no listening port opened on the host, so macOS Application Firewall / MDM and `softnet: true` do not block it). `upstream` is required (`host:port` or `127.0.0.1:port`; `localhost` is rejected). Omitted `listen` defaults to `127.0.0.1:8888` (must not be `127.0.0.1:19527` when `action_cache: true`). At runtime, missing `http_proxy` / `https_proxy` / `no_proxy` env keys are filled automatically without overwriting explicit values. Set `proxy_forward.system_proxy: true` to also apply the guest macOS system proxy (with `localhost` / `127.0.0.1` bypassed); an explicit top-level `system_proxy` with `http` or `https` takes precedence.
+
+```yaml
+proxy_forward:
+  upstream: proxy.example:8080
+  system_proxy: true   # optional: also set the guest macOS system proxy
+```
+
+Restart the agent after changing any of these keys. If a runner logs `Runner connect error` and never reaches `Listening for Jobs` (or a claim) within about two minutes, the spawn fails and the JIT registration is deleted so the pool can replace the slot.
 
 ## Multi-host setup
 
@@ -324,7 +300,7 @@ utsusemi pull runner <latest|version>
 brew services start utsusemi
 ```
 
-`validate` / `configure edit` change `config.yaml` for the **next** agent start; `status` shows the running agent’s start-time settings under `runtime:`. Restart (or `brew services restart utsusemi`) to apply YAML changes.
+`configure` / `configure edit` update `config.yaml` for the **next** agent start; `status` shows the running agent’s start-time settings under `runtime:`. Restart (or `brew services restart utsusemi`) to apply YAML changes.
 
 `utsusemi pull image <image>` syncs that base image through the configured provider (`SyncImage`) and does not change `config.yaml`. Stop the agent before pulling the image it will clone next. A running agent can pull a different image name; the next start waits until that pull finishes before syncing the same name. `utsusemi pull runner latest` (or an explicit version) caches that tarball only: it does not pin `runner_version`, and it leaves other cached tarballs in place. An existing tarball is not replaced.
 
