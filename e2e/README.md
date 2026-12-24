@@ -1,6 +1,6 @@
 # Manual E2E
 
-Manual Tart / GitHub checks (not CI gates). State dirs (`e2e/.state`, `e2e/.state-ondemand`) are gitignored.
+Manual Tart / GitHub checks (not CI gates). State dirs under `e2e/.state*` (e.g. `.state`, `.state-ondemand`, `.state-ondemand-hosted`) are gitignored.
 
 ## `action_cache`
 
@@ -40,7 +40,7 @@ gh run watch --repo novrd/utsusemi-e2e
 
 ### `hosted_app` + `on_demand`
 
-Same org / runner-group / workflow targets as above. Use [`ondemand-hosted-config.yaml`](ondemand-hosted-config.yaml) (separate `state_dir` and Keychain service from the PAT file). The broker must expose `POST /v1/scaleset/registration-token` (deploy Oracle broker or local `utsusemi broker` **before** upgrading the agent).
+Same org / runner-group / workflow targets as above. Use [`ondemand-hosted-config.yaml`](ondemand-hosted-config.yaml) (separate `state_dir` and Keychain service from the PAT file). The broker must expose `POST /v1/scaleset/registration-token`. When testing unreleased CLI/broker API changes, deploy or restart the broker (`deploy/oracle/` or local `utsusemi broker`) before running a locally built agent.
 
 `configure app` refuses to run when an existing config still has `registration.mode: github_pat`. Either start from `ondemand-hosted-config.yaml`, or `utsusemi configure edit` and set `registration.mode: hosted_app` (and `broker_url`) before `configure app`.
 
@@ -56,4 +56,4 @@ CFG="$REPO_ROOT/e2e/ondemand-hosted-config.yaml"
 gh workflow run ondemand-e2e.yaml --repo novrd/utsusemi-e2e -f scenario=single
 ```
 
-Hosts on the same org share a trust boundary (see README hosted-app `on_demand` note).
+Trust boundary: same as README Broker **`on_demand` trust boundary**.

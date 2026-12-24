@@ -176,7 +176,10 @@ async function handleScaleSetRegistrationToken(
     const installationToken = await createInstallationToken(env, credential.installationId);
     const reg = await createRegistrationToken(installationToken, target);
     auditScaleSetRegistrationToken(credential, target, null);
-    return Response.json(reg, { headers: { "Cache-Control": "no-store" } });
+    return Response.json(reg, {
+      status: 201,
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     auditScaleSetRegistrationToken(credential, target, err);
     throw err;
