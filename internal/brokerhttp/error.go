@@ -42,6 +42,20 @@ func githubAPIError() error {
 	return &httpError{status: http.StatusBadGateway, message: "github api error"}
 }
 
+func githubUpstreamAPIError(upstream int) error {
+	return &httpError{
+		status:  http.StatusBadGateway,
+		message: fmt.Sprintf("github api error (upstream %d)", upstream),
+	}
+}
+
+func mapGitHubUpstream(err error) error {
+	if he, ok := err.(*httpError); ok {
+		return githubUpstreamAPIError(he.status)
+	}
+	return githubAPIError()
+}
+
 func listenMustBeLoopback(addr string) error {
 	return fmt.Errorf("listen must be 127.0.0.1 (got %q)", addr)
 }

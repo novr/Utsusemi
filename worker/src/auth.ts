@@ -35,6 +35,8 @@ export async function authenticate(
   return {
     target: claims.target,
     installationId: claims.installation_id,
+    sub: claims.sub,
+    jti: claims.jti,
   };
 }
 
@@ -51,7 +53,7 @@ export async function issueHostJWT(
   env: Env,
   installationId: number,
   target: Target,
-): Promise<string> {
+): Promise<{ credential: string; sub: string; jti: string }> {
   const now = Math.floor(Date.now() / 1000);
   const claims: JWTClaims = {
     iss: env.JWT_ISSUER,
@@ -64,7 +66,8 @@ export async function issueHostJWT(
     jti: crypto.randomUUID(),
     ver: env.JWT_VERSION,
   };
-  return signEd25519JWT(env.CREDENTIAL_SIGNING_PRIVATE_KEY, claims);
+  const credential = await signEd25519JWT(env.CREDENTIAL_SIGNING_PRIVATE_KEY, claims);
+  return { credential, sub: claims.sub, jti: claims.jti };
 }
 
 async function verifyHostJWT(env: Env, token: string): Promise<JWTClaims> {

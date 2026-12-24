@@ -21,4 +21,6 @@ export interface JITRequest {
 export interface HostCredential {
   target: Target;
   installationId: number;
+  sub: string;
+  jti: string;
 }

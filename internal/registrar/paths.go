@@ -3,8 +3,9 @@ package registrar
 import "fmt"
 
 const (
-	BrokerJITConfigPath   = "/v1/jitconfig"
-	BrokerRunnersListPath = "/v1/runners/list"
+	BrokerJITConfigPath                  = "/v1/jitconfig"
+	BrokerRunnersListPath                = "/v1/runners/list"
+	BrokerScaleSetRegistrationTokenPath  = "/v1/scaleset/registration-token"
 )
 
 func BrokerRunnerPath(runnerID int64) string {

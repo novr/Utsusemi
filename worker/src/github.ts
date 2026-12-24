@@ -8,6 +8,10 @@ const USER_AGENT = "utsusemi-broker";
 const MAX_INSTALLATION_PAGES = 10;
 const MAX_RUNNER_PAGES = 20;
 
+const installationTokenPermissions = {
+  permissions: { organization_self_hosted_runners: "write" },
+};
+
 export async function createInstallationToken(
   env: Env,
   installationId: number,
@@ -23,15 +27,43 @@ export async function createInstallationToken(
       headers: {
         Authorization: `Bearer ${appJWT}`,
         Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
       },
+      body: JSON.stringify(installationTokenPermissions),
     },
   );
   const body = (await resp.json()) as { token?: string };
   if (!resp.ok || !body.token) {
-    console.error("installation token failed", resp.status);
-    throw new HttpError(502, "github api error");
+    console.error("installation token failed", resp.status, body);
+    throw githubUpstreamError(resp.status);
   }
   return body.token;
+}
+
+export async function createRegistrationToken(
+  installationToken: string,
+  target: Target,
+): Promise<{ token: string; expires_at: string }> {
+  const resp = await githubFetch(
+    `${GITHUB_API}/orgs/${target.org}/actions/runners/registration-token`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${installationToken}`,
+        Accept: "application/vnd.github+json",
+      },
+    },
+  );
+  const body = (await resp.json()) as { token?: string; expires_at?: string };
+  if (!resp.ok || !body.token) {
+    console.error("registration token failed", resp.status, body);
+    throw githubUpstreamError(resp.status);
+  }
+  return { token: body.token, expires_at: body.expires_at ?? "" };
+}
+
+function githubUpstreamError(upstream: number): HttpError {
+  return new HttpError(502, `github api error (upstream ${upstream})`);
 }
 
 export async function createJIT(
@@ -61,7 +93,7 @@ export async function createJIT(
   const body = await resp.json();
   if (!resp.ok) {
     console.error("jit failed", resp.status, body);
-    throw new HttpError(502, "github api error");
+    throw githubUpstreamError(resp.status);
   }
   return body as {
     encoded_jit_config: string;

@@ -7,6 +7,7 @@ import {
 import {
   createInstallationToken,
   createJIT,
+  createRegistrationToken,
   deleteRunner,
   findAppInstallation,
   listRunners,
@@ -17,6 +18,7 @@ import {
   brokerCredentialExchangePath,
   brokerJITConfigPath,
   brokerRunnersListPath,
+  brokerScaleSetRegistrationTokenPath,
 } from "./routes";
 
 export default {
@@ -43,6 +45,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST" && url.pathname === brokerCredentialExchangePath) {
     return handleCredentialExchange(request, env);
   }
+  if (
+    request.method === "POST" &&
+    url.pathname === brokerScaleSetRegistrationTokenPath
+  ) {
+    return handleScaleSetRegistrationToken(request, env);
+  }
   return new Response("not found", { status: 404 });
 }
 
@@ -67,6 +75,7 @@ async function withBrokerAuth<TBody extends TargetBody, TResult>(
     body: TBody;
     target: Target;
     installationToken: string;
+    credential: Awaited<ReturnType<typeof authenticate>>;
   }) => Promise<TResult>,
 ): Promise<TResult> {
   const credential = await authenticate(env, request.headers.get("Authorization"));
@@ -74,7 +83,27 @@ async function withBrokerAuth<TBody extends TargetBody, TResult>(
   const target = parseTarget(body.target);
   authorizeTarget(credential, target);
   const installationToken = await createInstallationToken(env, credential.installationId);
-  return handler({ body, target, installationToken });
+  return handler({ body, target, installationToken, credential });
+}
+
+function auditScaleSetRegistrationToken(
+  credential: Awaited<ReturnType<typeof authenticate>>,
+  target: Target,
+  err: unknown,
+): void {
+  const base = {
+    event: "scaleset_registration_token",
+    sub: credential.sub,
+    jti: credential.jti,
+    installation_id: credential.installationId,
+    org: target.org,
+    runner_group_id: target.runner_group_id,
+  };
+  if (err) {
+    console.warn("broker scaleset registration token", { ...base, result: "failure", error: String(err) });
+    return;
+  }
+  console.info("broker scaleset registration token", { ...base, result: "success" });
 }
 
 async function handleJIT(request: Request, env: Env): Promise<Response> {
@@ -123,6 +152,33 @@ async function handleCredentialExchange(request: Request, env: Env): Promise<Res
   if (installationId === null) {
     throw new HttpError(404, "installation not found");
   }
-  const credential = await issueHostJWT(env, installationId, target);
+  const { credential, sub, jti } = await issueHostJWT(env, installationId, target);
+  console.info("broker credential issued", {
+    event: "credential_issued",
+    sub,
+    jti,
+    installation_id: installationId,
+    org: target.org,
+    runner_group_id: target.runner_group_id,
+  });
   return Response.json({ credential, target });
+}
+
+async function handleScaleSetRegistrationToken(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const credential = await authenticate(env, request.headers.get("Authorization"));
+  const body = await readJSON<TargetBody>(request);
+  const target = parseTarget(body.target);
+  authorizeTarget(credential, target);
+  try {
+    const installationToken = await createInstallationToken(env, credential.installationId);
+    const reg = await createRegistrationToken(installationToken, target);
+    auditScaleSetRegistrationToken(credential, target, null);
+    return Response.json(reg, { headers: { "Cache-Control": "no-store" } });
+  } catch (err) {
+    auditScaleSetRegistrationToken(credential, target, err);
+    throw err;
+  }
 }

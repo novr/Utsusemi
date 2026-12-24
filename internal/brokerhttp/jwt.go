@@ -59,13 +59,13 @@ func parseEd25519PrivateKey(pemData string) (ed25519.PrivateKey, error) {
 	return priv, nil
 }
 
-func issueHostJWT(env Env, installationID int64, tgt orgTarget) (string, error) {
+func issueHostJWT(env Env, installationID int64, tgt orgTarget) (string, jwtClaims, error) {
 	if strings.TrimSpace(env.SigningKeyPEM) == "" {
-		return "", &httpError{status: http.StatusInternalServerError, message: "credential signing key is not configured"}
+		return "", jwtClaims{}, &httpError{status: http.StatusInternalServerError, message: "credential signing key is not configured"}
 	}
 	priv, err := parseEd25519PrivateKey(env.SigningKeyPEM)
 	if err != nil {
-		return "", &httpError{status: http.StatusInternalServerError, message: "credential signing key is invalid"}
+		return "", jwtClaims{}, &httpError{status: http.StatusInternalServerError, message: "credential signing key is invalid"}
 	}
 	now := time.Now().Unix()
 	claims := jwtClaims{
@@ -83,7 +83,11 @@ func issueHostJWT(env Env, installationID int64, tgt orgTarget) (string, error) 
 		Jti: randomID(),
 		Ver: env.JWTVersion,
 	}
-	return signEdDSA(priv, claims)
+	token, err := signEdDSA(priv, claims)
+	if err != nil {
+		return "", jwtClaims{}, err
+	}
+	return token, claims, nil
 }
 
 func verifyHostJWT(env Env, token string) (jwtClaims, error) {
@@ -163,23 +167,23 @@ func bearerToken(authorization string) (string, bool) {
 	return token, token != ""
 }
 
-func hostCredentialFromAuth(env Env, authorization string) (int64, orgTarget, error) {
+func hostCredentialFromAuth(env Env, authorization string) (int64, orgTarget, jwtClaims, error) {
 	token, ok := bearerToken(authorization)
 	if !ok {
-		return 0, orgTarget{}, unauthorized()
+		return 0, orgTarget{}, jwtClaims{}, unauthorized()
 	}
 	claims, err := verifyHostJWT(env, token)
 	if err != nil {
-		return 0, orgTarget{}, err
+		return 0, orgTarget{}, jwtClaims{}, err
 	}
 	if claims.InstallationID <= 0 {
-		return 0, orgTarget{}, unauthorized()
+		return 0, orgTarget{}, jwtClaims{}, unauthorized()
 	}
 	tgt, err := claimsTarget(claims)
 	if err != nil {
-		return 0, orgTarget{}, unauthorized()
+		return 0, orgTarget{}, jwtClaims{}, unauthorized()
 	}
-	return claims.InstallationID, tgt, nil
+	return claims.InstallationID, tgt, claims, nil
 }
 
 func targetKey(t orgTarget) string {

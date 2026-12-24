@@ -41,6 +41,15 @@ func Handler(env Env) http.Handler {
 			writeError(w, err)
 		}
 	})
+	mux.HandleFunc(registrar.BrokerScaleSetRegistrationTokenPath, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if err := handleScaleSetRegistrationToken(env, w, r); err != nil {
+			writeError(w, err)
+		}
+	})
 	mux.HandleFunc(hostcredential.CredentialExchangePath, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "not found", http.StatusNotFound)
@@ -82,10 +91,11 @@ func handleExchange(env Env, w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	cred, err := issueHostJWT(env, installationID, tgt)
+	cred, claims, err := issueHostJWT(env, installationID, tgt)
 	if err != nil {
 		return err
 	}
+	auditCredentialIssued(installationID, tgt, claims)
 	return writeJSON(w, http.StatusOK, map[string]any{
 		"credential": cred,
 		"target": map[string]any{
@@ -96,31 +106,49 @@ func handleExchange(env Env, w http.ResponseWriter, r *http.Request) error {
 	})
 }
 
-func withBrokerAuth(env Env, r *http.Request) (orgTarget, string, map[string]any, error) {
-	installationID, credTarget, err := hostCredentialFromAuth(env, r.Header.Get("Authorization"))
+func withBrokerAuth(env Env, r *http.Request) (orgTarget, string, map[string]any, jwtClaims, int64, error) {
+	installationID, credTarget, claims, err := hostCredentialFromAuth(env, r.Header.Get("Authorization"))
 	if err != nil {
-		return orgTarget{}, "", nil, err
+		return orgTarget{}, "", nil, jwtClaims{}, 0, err
 	}
 	body, err := readJSON(r)
 	if err != nil {
-		return orgTarget{}, "", nil, err
+		return orgTarget{}, "", nil, jwtClaims{}, 0, err
 	}
 	requested, err := parseOrgTarget(body["target"])
 	if err != nil {
-		return orgTarget{}, "", nil, err
+		return orgTarget{}, "", nil, jwtClaims{}, 0, err
 	}
 	if targetKey(credTarget) != targetKey(requested) {
-		return orgTarget{}, "", nil, forbidden()
+		return orgTarget{}, "", nil, jwtClaims{}, 0, forbidden()
 	}
 	token, err := createInstallationToken(env, installationID)
 	if err != nil {
-		return orgTarget{}, "", nil, err
+		return orgTarget{}, "", nil, jwtClaims{}, 0, err
 	}
-	return requested, token, body, nil
+	return requested, token, body, claims, installationID, nil
+}
+
+func handleScaleSetRegistrationToken(env Env, w http.ResponseWriter, r *http.Request) error {
+	tgt, instToken, _, claims, installationID, err := withBrokerAuth(env, r)
+	if err != nil {
+		return err
+	}
+	regToken, expiresAt, err := createRegistrationToken(env, instToken, tgt)
+	if err != nil {
+		auditScaleSetRegistrationToken(installationID, tgt, claims, err)
+		return err
+	}
+	auditScaleSetRegistrationToken(installationID, tgt, claims, nil)
+	w.Header().Set("Cache-Control", "no-store")
+	return writeJSON(w, http.StatusCreated, map[string]any{
+		"token":      regToken,
+		"expires_at": expiresAt,
+	})
 }
 
 func handleJIT(env Env, w http.ResponseWriter, r *http.Request) error {
-	tgt, token, body, err := withBrokerAuth(env, r)
+	tgt, token, body, _, _, err := withBrokerAuth(env, r)
 	if err != nil {
 		return err
 	}
@@ -137,7 +165,7 @@ func handleJIT(env Env, w http.ResponseWriter, r *http.Request) error {
 }
 
 func handleList(env Env, w http.ResponseWriter, r *http.Request) error {
-	tgt, token, body, err := withBrokerAuth(env, r)
+	tgt, token, body, _, _, err := withBrokerAuth(env, r)
 	if err != nil {
 		return err
 	}
@@ -155,7 +183,7 @@ func handleDelete(env Env, w http.ResponseWriter, r *http.Request) error {
 	if err != nil || runnerID <= 0 {
 		return badRequest("bad request")
 	}
-	tgt, token, _, err := withBrokerAuth(env, r)
+	tgt, token, _, _, _, err := withBrokerAuth(env, r)
 	if err != nil {
 		return err
 	}
