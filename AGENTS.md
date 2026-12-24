@@ -5,7 +5,7 @@ Maintainer and agent reference. User-facing docs live in [README.md](README.md) 
 ## Architecture boundaries
 
 - **Ephemeral VMs**: each `spawn.Run` clones a VM, runs one Actions job, and tears down both VM and GitHub runner. Do not retain long-lived runner VMs.
-- **Pool modes**: `pool_mode: warm` keeps idle-ready runners up to `pool_size` (staggered cold starts). `pool_mode: on_demand` uses GitHub runner scale sets (long-poll) and spawns only when jobs are assigned, capped by `pool_size`. `on_demand` requires `registration.mode: github_pat` (`hosted_app` rejected at validate). Scale set registration, listener, and JIT wrapping live in `internal/scaleset`; do not branch on `registration.mode` inside pool spawn loops.
+- **Pool modes**: `pool_mode: warm` keeps idle-ready runners up to `pool_size` (staggered cold starts). `pool_mode: on_demand` uses GitHub runner scale sets (long-poll) and spawns only when jobs are assigned, capped by `pool_size`. `on_demand` allows `registration.mode: github_pat` or org `hosted_app`. Scale set registration, listener, and JIT wrapping live in `internal/scaleset`; do not branch on `registration.mode` inside pool spawn loops. `hosted_app` + `on_demand` mints registration tokens via broker (`/v1/scaleset/registration-token`); hosts sharing an org are one trust boundary (org-scoped Actions admin on the host).
 - **Layering**:
   - `cmd/utsusemi`: CLI wiring only (no pool logic, Tart commands, or OAuth/device-flow logic).
   - `internal/app`: runtime assembly (provider construction, config validation, registrar setup).

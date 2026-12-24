@@ -37,3 +37,23 @@ gh run watch --repo novrd/utsusemi-e2e
 `scenario`: `single`, `parallel`, `sleep`.
 
 `utsusemi clean --config "$CFG"` removes VMs, runners, and the host scale set registration.
+
+### `hosted_app` + `on_demand`
+
+Same org / runner-group / workflow targets as above. Use [`ondemand-hosted-config.yaml`](ondemand-hosted-config.yaml) (separate `state_dir` and Keychain service from the PAT file). The broker must expose `POST /v1/scaleset/registration-token` (deploy Oracle broker or local `utsusemi broker` **before** upgrading the agent).
+
+`configure app` refuses to run when an existing config still has `registration.mode: github_pat`. Either start from `ondemand-hosted-config.yaml`, or `utsusemi configure edit` and set `registration.mode: hosted_app` (and `broker_url`) before `configure app`.
+
+```bash
+REPO_ROOT=/path/to/Utsusemi
+CFG="$REPO_ROOT/e2e/ondemand-hosted-config.yaml"
+
+./bin/utsusemi configure app --config "$CFG" --org novrd
+./bin/utsusemi validate --config "$CFG"
+./bin/utsusemi doctor --config "$CFG"   # credential: hosted_app; scale_set reachable
+
+./bin/utsusemi run --config "$CFG" --log
+gh workflow run ondemand-e2e.yaml --repo novrd/utsusemi-e2e -f scenario=single
+```
+
+Hosts on the same org share a trust boundary (see README hosted-app `on_demand` note).

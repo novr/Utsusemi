@@ -5,8 +5,7 @@
 /.local/
 /bin/
 /dist/
-/e2e/.state/
-/e2e/.state-ondemand/
+.state*/
 utsusemi_*_darwin.tar.gz
 checksums.txt
 *.test
