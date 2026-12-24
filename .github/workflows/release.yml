@@ -52,7 +52,7 @@ jobs:
 
   release-macos:
     needs: prepare
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     env:
       GOMODCACHE: ${{ github.workspace }}/.gomodcache
       GOCACHE: ${{ github.workspace }}/.gocache
