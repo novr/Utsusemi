@@ -66,6 +66,53 @@ func TestBrokerRegistrarJIT(t *testing.T) {
 	}
 }
 
+func TestBrokerRegistrarCreateRegistrationToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != BrokerScaleSetRegistrationTokenPath {
+			t.Fatalf("path %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"token":      "reg",
+			"expires_at": "2099-01-01T00:00:00Z",
+		})
+	}))
+	defer server.Close()
+
+	store := keychain.NewMemoryStore()
+	_ = store.Set(config.DefaultCredentialService, config.DefaultCredentialAccount, testFreshBundle(t))
+	reg := NewBrokerRegistrar(store, testBrokerConfig(t, server.URL), nil)
+	tok, err := reg.CreateRegistrationToken(context.Background(), target.Target{Type: target.TypeOrg, Org: "my-org", RunnerGroupID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.Token != "reg" {
+		t.Fatalf("token=%q", tok.Token)
+	}
+}
+
+func TestBrokerRegistrarCreateRegistrationTokenForbiddenOnce(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != BrokerScaleSetRegistrationTokenPath {
+			t.Fatalf("path %s", r.URL.Path)
+		}
+		attempts++
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+
+	store := keychain.NewMemoryStore()
+	_ = store.Set(config.DefaultCredentialService, config.DefaultCredentialAccount, testFreshBundle(t))
+	reg := NewBrokerRegistrar(store, testBrokerConfig(t, server.URL), nil)
+	_, err := reg.CreateRegistrationToken(context.Background(), target.Target{Type: target.TypeOrg, Org: "my-org", RunnerGroupID: 1})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if attempts != 1 {
+		t.Fatalf("attempts=%d", attempts)
+	}
+}
+
 func TestBrokerRegistrarListRunners(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/runners/list" {

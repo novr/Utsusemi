@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 	"path/filepath"
 	"strings"
 
@@ -15,6 +17,8 @@ import (
 	"github.com/novr/utsusemi/internal/keychain"
 	"github.com/novr/utsusemi/internal/target"
 )
+
+var _ ScaleSetRegistrationTokenCreator = (*BrokerRegistrar)(nil)
 
 type BrokerRegistrar struct {
 	client            *http.Client
@@ -121,6 +125,41 @@ func (r *BrokerRegistrar) DeleteRunner(ctx context.Context, tgt target.Target, r
 		}
 		return err
 	})
+}
+
+func (r *BrokerRegistrar) CreateRegistrationToken(ctx context.Context, tgt target.Target) (RegistrationToken, error) {
+	if err := target.RequireOrg(tgt); err != nil {
+		return RegistrationToken{}, err
+	}
+	targetBody, err := hostcredential.TargetPayload(tgt)
+	if err != nil {
+		return RegistrationToken{}, err
+	}
+	var resp struct {
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	err = r.requestWithCredential(ctx, tgt, func(token string) error {
+		reqBody := map[string]any{"target": targetBody}
+		payload, err := json.Marshal(reqBody)
+		if err != nil {
+			return err
+		}
+		if err := r.api.do(ctx, http.MethodPost, BrokerScaleSetRegistrationTokenPath, token, payload, &resp); err != nil {
+			if IsNotFound(err) {
+				return fmt.Errorf("broker does not support runner scale sets; update the broker before pool_mode on_demand with hosted_app")
+			}
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return RegistrationToken{}, err
+	}
+	if resp.Token == "" {
+		return RegistrationToken{}, fmt.Errorf("broker returned empty registration token")
+	}
+	return RegistrationToken{Token: resp.Token, ExpiresAt: resp.ExpiresAt}, nil
 }
 
 func (r *BrokerRegistrar) ListRunners(ctx context.Context, tgt target.Target, prefix string) ([]Runner, error) {
