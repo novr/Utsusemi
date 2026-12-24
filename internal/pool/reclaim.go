@@ -7,6 +7,7 @@ import (
 	"github.com/novr/utsusemi/internal/config"
 	"github.com/novr/utsusemi/internal/lease"
 	"github.com/novr/utsusemi/internal/notify"
+	"github.com/novr/utsusemi/internal/registrar"
 )
 
 func (p *Pool) startupReclaim(ctx context.Context) error {
@@ -59,6 +60,9 @@ func (p *Pool) reclaim(ctx context.Context, startupHard bool) error {
 
 	runners, err := p.registrar.ListRunners(ctx, p.tgt, p.effectivePrefix)
 	if err != nil {
+		if registrar.IsUnauthorized(err) {
+			return err
+		}
 		p.logger.Warn("list runners failed", "error", err)
 		return nil
 	}

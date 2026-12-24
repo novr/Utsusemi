@@ -98,6 +98,11 @@ func LoadValidated(ctx context.Context, opts LoadOptions) (*Runtime, error) {
 		if err != nil {
 			return nil, err
 		}
+		if rt.Config.Registration.Mode == config.ModeHostedApp {
+			if err := brokerhttp.CheckReachable(ctx, rt.Config.Registration.BrokerURL); err != nil {
+				return nil, err
+			}
+		}
 		if err := rt.ValidateCredential(ctx); err != nil {
 			return nil, err
 		}

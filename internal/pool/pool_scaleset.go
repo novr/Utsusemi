@@ -150,15 +150,17 @@ func (p *Pool) trimSurplus() {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	trimmed := make(map[string]struct{})
 	for i := 0; i < p.cfg.PoolSize; i++ {
-		vmName, runnerID, ctrl, ok := p.pickSurplusSlot()
+		vmName, runnerID, ctrl, ok := p.pickSurplusSlot(trimmed)
 		if !ok {
 			return
 		}
+		trimmed[vmName] = struct{}{}
 		err := p.registrar.DeleteRunner(ctx, p.tgt, runnerID)
 		if err != nil {
 			if isJobStillRunning(err) {
-				return
+				continue
 			}
 			p.logger.Warn("surplus runner delete failed", "vm", vmName, "error", err)
 			return
@@ -171,15 +173,18 @@ func isJobStillRunning(err error) bool {
 	return errors.Is(err, ss.JobStillRunningError)
 }
 
-func (p *Pool) pickSurplusSlot() (vmName string, runnerID int64, ctrl *spawn.SlotControl, ok bool) {
+func (p *Pool) pickSurplusSlot(skip map[string]struct{}) (vmName string, runnerID int64, ctrl *spawn.SlotControl, ok bool) {
 	p.mu.Lock()
 	limit := p.spawnLimitLocked()
-	if p.active <= limit {
+	if p.active-len(skip) <= limit {
 		p.mu.Unlock()
 		return "", 0, nil, false
 	}
 	names := make([]string, 0, len(p.slotControls))
 	for name := range p.slotControls {
+		if _, seen := skip[name]; seen {
+			continue
+		}
 		names = append(names, name)
 	}
 	p.mu.Unlock()
