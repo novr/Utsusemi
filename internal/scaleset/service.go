@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	ss "github.com/actions/scaleset"
@@ -84,6 +85,9 @@ func (s *Service) BindScaler(sc Scaler) {
 }
 
 func (s *Service) EnsureRegistered(ctx context.Context) (registrar.RunnerRegistrar, error) {
+	if strings.TrimSpace(s.setName) == "" {
+		return nil, fmt.Errorf("runner scale set name is empty")
+	}
 	client, err := s.newClient(ctx)
 	if err != nil {
 		return nil, err
@@ -97,7 +101,7 @@ func (s *Service) EnsureRegistered(ctx context.Context) (registrar.RunnerRegistr
 
 	labels := make([]ss.Label, 0, len(s.cfg.Labels))
 	for _, name := range s.cfg.Labels {
-		labels = append(labels, ss.Label{Name: name, Type: "custom"})
+		labels = append(labels, ss.Label{Name: name})
 	}
 
 	desired := Registration{
@@ -111,12 +115,7 @@ func (s *Service) EnsureRegistered(ctx context.Context) (registrar.RunnerRegistr
 		if existing, err := client.GetRunnerScaleSetByID(ctx, stored.ScaleSetID); err == nil && existing != nil {
 			s.scaleSetID = existing.ID
 			if !scaleSetLabelsMatch(existing.Labels, labels) {
-				updated, uerr := client.UpdateRunnerScaleSet(ctx, existing.ID, &ss.RunnerScaleSet{
-					Name:          s.setName,
-					RunnerGroupID: groupID,
-					Labels:        labels,
-					RunnerSetting: ss.RunnerSetting{DisableUpdate: true},
-				})
+				updated, uerr := client.UpdateRunnerScaleSet(ctx, existing.ID, runnerScaleSetPayload(s.setName, groupID, labels))
 				if uerr != nil {
 					return nil, mapError(uerr)
 				}
@@ -128,7 +127,10 @@ func (s *Service) EnsureRegistered(ctx context.Context) (registrar.RunnerRegistr
 			if err := SaveRegistration(s.cfg.StateDir, desired); err != nil {
 				s.logger.Warn("save scale set registration failed", "error", err)
 			}
-			inner := registrar.NewGitHubPATRegistrar(s.store, s.cfg.CredentialService(), s.cfg.CredentialAccount())
+			inner, err := s.innerRegistrar()
+			if err != nil {
+				return nil, err
+			}
 			return NewJITRegistrar(inner, client, s.scaleSetID), nil
 		}
 	}
@@ -140,25 +142,20 @@ func (s *Service) EnsureRegistered(ctx context.Context) (registrar.RunnerRegistr
 	var scaleSet *ss.RunnerScaleSet
 	if existing != nil {
 		scaleSet = existing
-		updated, err := client.UpdateRunnerScaleSet(ctx, existing.ID, &ss.RunnerScaleSet{
-			Name:          s.setName,
-			RunnerGroupID: groupID,
-			Labels:        labels,
-			RunnerSetting: ss.RunnerSetting{DisableUpdate: true},
-		})
+		updated, err := client.UpdateRunnerScaleSet(ctx, existing.ID, runnerScaleSetPayload(s.setName, groupID, labels))
 		if err != nil {
 			return nil, mapError(err)
 		}
-		scaleSet = updated
+		if updated != nil {
+			scaleSet = updated
+		}
 	} else {
-		scaleSet, err = client.CreateRunnerScaleSet(ctx, &ss.RunnerScaleSet{
-			Name:          s.setName,
-			RunnerGroupID: groupID,
-			Labels:        labels,
-			RunnerSetting: ss.RunnerSetting{DisableUpdate: true},
-		})
+		scaleSet, err = client.CreateRunnerScaleSet(ctx, runnerScaleSetPayload(s.setName, groupID, labels))
 		if err != nil {
 			return nil, mapError(err)
+		}
+		if scaleSet == nil {
+			return nil, fmt.Errorf("create runner scale set returned no scale set")
 		}
 	}
 	s.scaleSetID = scaleSet.ID
@@ -166,8 +163,15 @@ func (s *Service) EnsureRegistered(ctx context.Context) (registrar.RunnerRegistr
 	if err := SaveRegistration(s.cfg.StateDir, desired); err != nil {
 		s.logger.Warn("save scale set registration failed", "error", err)
 	}
-	inner := registrar.NewGitHubPATRegistrar(s.store, s.cfg.CredentialService(), s.cfg.CredentialAccount())
+	inner, err := s.innerRegistrar()
+	if err != nil {
+		return nil, err
+	}
 	return NewJITRegistrar(inner, client, s.scaleSetID), nil
+}
+
+func (s *Service) innerRegistrar() (registrar.RunnerRegistrar, error) {
+	return registrar.NewFromConfig(s.cfg, s.store, s.logger)
 }
 
 // DeleteRegistered removes the scale set and on-disk registration (clean only).
@@ -308,27 +312,51 @@ func scaleSetLabelsMatch(existing, want []ss.Label) bool {
 		have[l.Name] = l.Type
 	}
 	for _, l := range want {
-		if have[l.Name] != l.Type {
+		if !labelTypesMatch(l.Type, have[l.Name]) {
 			return false
 		}
 	}
 	return true
 }
 
+// SDK applyDefaultLabelTypes uses "System"; legacy scale sets may have "custom".
+func labelTypesMatch(want, have string) bool {
+	if want == have {
+		return true
+	}
+	if want == "" && (have == "System" || have == "custom") {
+		return true
+	}
+	return false
+}
+
 func (s *Service) newClient(ctx context.Context) (*ss.Client, error) {
 	_ = ctx
-	token, err := s.store.Get(s.cfg.CredentialService(), s.cfg.CredentialAccount())
-	if err != nil {
-		return nil, err
-	}
 	githubURL, err := target.GitHubConfigURL(s.tgt)
 	if err != nil {
 		return nil, err
 	}
+	if s.cfg.Registration.Mode == config.ModeHostedApp {
+		inner, err := s.innerRegistrar()
+		if err != nil {
+			return nil, err
+		}
+		creator, ok := inner.(registrar.ScaleSetRegistrationTokenCreator)
+		if !ok {
+			return nil, fmt.Errorf("registration backend does not support scale set registration tokens")
+		}
+		return newHostedAppScaleSetClient(githubURL, s.tgt, creator)
+	}
+	token, err := s.store.Get(s.cfg.CredentialService(), s.cfg.CredentialAccount())
+	if err != nil {
+		return nil, err
+	}
+	baseHTTP := ss.NewHTTPClient(ss.HTTPClientConfig{})
+	baseHTTP.Transport = chainRunnerScaleSetWrite(baseHTTP.Transport)
 	client, err := ss.NewClientWithPersonalAccessToken(ss.NewClientWithPersonalAccessTokenConfig{
 		GitHubConfigURL:     githubURL,
 		PersonalAccessToken: token,
-	})
+	}, ss.WithHTTPClient(baseHTTP))
 	if err != nil {
 		return nil, err
 	}
