@@ -98,7 +98,7 @@ func LoadValidated(ctx context.Context, opts LoadOptions) (*Runtime, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := rt.ValidateCredential(ctx); err != nil {
+		if err := rt.checkBrokerAndCredential(ctx); err != nil {
 			return nil, err
 		}
 		logPath, err := logging.ResolveLogFile(savedLogFile, rt.Config.StateDir)
@@ -124,15 +124,19 @@ func LoadValidated(ctx context.Context, opts LoadOptions) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rt.Config.Registration.Mode == config.ModeHostedApp {
-		if err := brokerhttp.CheckReachable(ctx, rt.Config.Registration.BrokerURL); err != nil {
-			return nil, err
-		}
-	}
-	if err := rt.ValidateCredential(ctx); err != nil {
+	if err := rt.checkBrokerAndCredential(ctx); err != nil {
 		return nil, err
 	}
 	return rt, nil
+}
+
+func (r *Runtime) checkBrokerAndCredential(ctx context.Context) error {
+	if r.Config.Registration.Mode == config.ModeHostedApp {
+		if err := brokerhttp.CheckReachable(ctx, r.Config.Registration.BrokerURL); err != nil {
+			return err
+		}
+	}
+	return r.ValidateCredential(ctx)
 }
 
 func (r *Runtime) ValidateCredential(ctx context.Context) error {

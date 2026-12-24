@@ -11,13 +11,13 @@ import (
 
 type humanHandler struct {
 	w     io.Writer
-	mu    sync.Mutex
+	mu    *sync.Mutex
 	level slog.Level
 	attrs []slog.Attr
 }
 
 func newHumanHandler(w io.Writer, level slog.Level) *humanHandler {
-	return &humanHandler{w: w, level: level}
+	return &humanHandler{w: w, mu: &sync.Mutex{}, level: level}
 }
 
 func (h *humanHandler) Enabled(_ context.Context, level slog.Level) bool {

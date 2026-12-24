@@ -50,11 +50,15 @@ func (r *BrokerRegistrar) log() *slog.Logger {
 }
 
 func (r *BrokerRegistrar) logCredentialFailure(stage, githubUser string, err error) {
+	action := hostcredential.ReconfigureAppAuthAction
+	if hostcredential.IsBrokerUnreachable(err) {
+		action = "check broker availability; a valid host credential is used until it expires"
+	}
 	r.log().Error(
 		"hosted app credential update failed",
 		"stage", stage,
 		"github_user", githubUser,
 		"error", err,
-		"action", hostcredential.ReconfigureAppAuthAction,
+		"action", action,
 	)
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/novr/utsusemi/internal/provider"
@@ -62,6 +63,26 @@ func TestLoadValidatedDefersAgentLogUntilCredentialValid(t *testing.T) {
 	}
 	if _, statErr := os.Stat(logPath); !os.IsNotExist(statErr) {
 		t.Fatalf("expected no agent log before successful validation, stat err=%v", statErr)
+	}
+}
+
+func TestLoadValidatedChecksLocalBrokerWithAgentLog(t *testing.T) {
+	cfgPath, _, exec := setupRuntimeLogTest(t)
+	content, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosted := strings.Replace(string(content), "mode: github_pat", "mode: hosted_app\n  broker_url: http://127.0.0.1:1", 1)
+	if err := os.WriteFile(cfgPath, []byte(hosted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = LoadValidated(context.Background(), LoadOptions{
+		ConfigPath:      cfgPath,
+		Exec:            exec,
+		ResolveAgentLog: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "local broker not reachable") {
+		t.Fatalf("err=%v want local broker not reachable", err)
 	}
 }
 

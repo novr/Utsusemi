@@ -113,7 +113,7 @@ While the agent is stopped: `utsusemi configure app --refresh` — same OAuth pa
 
 `hosted_app` mode routes host credential issuance and refresh through a broker service (`broker_url`). Default hosted URL is `https://utsusemi.duckdns.org` (see [`deploy/oracle/`](deploy/oracle/)).
 
-**Availability.** A running agent holds a 30-day host credential locally; the broker is only contacted during `configure app` and at refresh time (≤7 days remaining). If the broker is unreachable at refresh, the existing credential continues to work until it expires. A monitoring system that watches `utsusemi validate` exit code will surface the failure before the credential window closes.
+**Availability.** A running agent holds a 30-day host credential locally; the broker is only contacted during `configure app` and at refresh time (≤7 days remaining). If the broker is unreachable at refresh, the existing credential continues to work until it expires, and a running agent retries the refresh at most every 5 minutes. A monitoring system that watches `utsusemi validate` exit code will surface the failure before the credential window closes.
 
 **Local broker.** For an allowlisted org, or to stop depending on the hosted broker, run a loopback broker on this Mac. It talks to `api.github.com` from this host (or the VPN/egress IP GitHub already allows). Bind is IPv4 `127.0.0.1` only.
 

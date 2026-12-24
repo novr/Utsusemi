@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/novr/utsusemi/internal/instancelock"
 	"github.com/novr/utsusemi/internal/target"
@@ -15,6 +16,10 @@ type CredentialStore interface {
 	Get(service, account string) (string, error)
 	Set(service, account, secret string) error
 }
+
+// Every attempt rotates the single-use refresh token, so an outage must not
+// trigger one per broker request.
+const unreachableRetryInterval = 5 * time.Minute
 
 type OnRefreshFailure func(stage, githubUser string, err error)
 
@@ -29,6 +34,7 @@ type Manager struct {
 	httpClient    *http.Client
 	onFailure     OnRefreshFailure
 	refreshMu     sync.Mutex
+	retryAfter    time.Time
 }
 
 type ManagerOptions struct {
@@ -125,6 +131,10 @@ func (m *Manager) EnsureFresh(ctx context.Context, tgt target.Target, force bool
 		}
 	}
 
+	if !force && time.Now().Before(m.retryAfter) && usableHostJWT(loaded.HostJWT, tgt) {
+		return loaded.HostJWT, nil
+	}
+
 	refreshed, err := m.oauthClient().RefreshGitHubToken(ctx, ResolveOAuthClientID(m.oauthClientID), loaded.RefreshToken)
 	if err != nil {
 		m.fail("refresh", loaded.GitHubUser, err)
@@ -142,6 +152,10 @@ func (m *Manager) EnsureFresh(ctx context.Context, tgt target.Target, force bool
 	hostJWT, _, err := ExchangeHostJWT(ctx, m.httpClient, m.brokerURL, refreshed.AccessToken, tgt)
 	if err != nil {
 		m.fail("exchange", loaded.GitHubUser, err)
+		if !force && ctx.Err() == nil && IsBrokerUnreachable(err) && usableHostJWT(loaded.HostJWT, tgt) {
+			m.retryAfter = time.Now().Add(unreachableRetryInterval)
+			return loaded.HostJWT, nil
+		}
 		return "", UserRefreshError(loaded.GitHubUser, err)
 	}
 
@@ -153,6 +167,15 @@ func (m *Manager) EnsureFresh(ctx context.Context, tgt target.Target, force bool
 		return "", err
 	}
 	return hostJWT, nil
+}
+
+func usableHostJWT(hostJWT string, tgt target.Target) bool {
+	remaining, err := HostJWTExpiresIn(hostJWT)
+	if err != nil || remaining <= 0 {
+		return false
+	}
+	jwtTgt, err := HostJWTTarget(hostJWT)
+	return err == nil && SameHostTarget(jwtTgt, tgt)
 }
 
 func (m *Manager) oauthClient() *OAuthClient {
