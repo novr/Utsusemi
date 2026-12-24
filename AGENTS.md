@@ -31,6 +31,7 @@ Maintainer and agent reference. User-facing docs live in [README.md](README.md) 
 - **Hosted app refresh invariants**:
   - `hostcredential.Manager` owns refresh → exchange → Keychain write; do not duplicate this in `BrokerRegistrar`.
   - Refresh tokens are single-use: persist the new refresh token to Keychain **before** calling exchange.
+  - If the exchange is unreachable (transport error or 502/503/504), a non-forced refresh returns the unexpired, same-target host JWT and waits 5 minutes before retrying. Rejections and `force=true` still return the error.
   - Only HTTP **401** from the broker triggers `EnsureFresh(..., force=true)` and one retry.
 - **Legacy paths removed**: do not reintroduce `register`, bare JWT, `api_key`, or `own_app`.
 

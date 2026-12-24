@@ -411,8 +411,8 @@ func TestBrokerRegistrarExchangeFailurePreservesRefreshToken(t *testing.T) {
 	reg.credentials.SetOAuth(&hostcredential.OAuthClient{TokenURL: oauth.URL})
 
 	_, err = reg.CreateJIT(context.Background(), target.Target{Type: target.TypeOrg, Org: "my-org", RunnerGroupID: 1}, []string{"self-hosted"}, "n")
-	if err == nil {
-		t.Fatal("expected exchange failure")
+	if err != nil {
+		t.Fatalf("valid credential should survive a broker outage: %v", err)
 	}
 	if oauthCalls != 1 {
 		t.Fatalf("oauth calls=%d", oauthCalls)
@@ -451,6 +451,8 @@ func TestBrokerRegistrarExchangeFailurePreservesRefreshToken(t *testing.T) {
 		}
 	})
 
+	reg = NewBrokerRegistrar(store, testBrokerConfig(t, broker.URL), nil)
+	reg.credentials.SetOAuth(&hostcredential.OAuthClient{TokenURL: oauth.URL})
 	_, err = reg.CreateJIT(context.Background(), target.Target{Type: target.TypeOrg, Org: "my-org", RunnerGroupID: 1}, []string{"self-hosted"}, "n")
 	if err != nil {
 		t.Fatal(err)

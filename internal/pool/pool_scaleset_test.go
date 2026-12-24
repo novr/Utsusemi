@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	ss "github.com/actions/scaleset"
+
 	"github.com/novr/utsusemi/internal/config"
 	"github.com/novr/utsusemi/internal/lease"
 	"github.com/novr/utsusemi/internal/provider"
@@ -65,46 +67,86 @@ func TestSpawnLimitOnDemand(t *testing.T) {
 	}
 }
 
-type deleteCountRegistrar struct {
+type trimRegistrar struct {
 	noopRegistrar
-	deleted []int64
+	busyCalls int
+	calls     []int64
 }
 
-func (r *deleteCountRegistrar) DeleteRunner(_ context.Context, _ target.Target, runnerID int64) error {
-	r.deleted = append(r.deleted, runnerID)
+func (r *trimRegistrar) DeleteRunner(_ context.Context, _ target.Target, runnerID int64) error {
+	r.calls = append(r.calls, runnerID)
+	if len(r.calls) <= r.busyCalls {
+		return ss.JobStillRunningError
+	}
 	return nil
 }
 
-func TestTrimSurplusDoesNotDeleteSameSlotTwice(t *testing.T) {
-	dir := t.TempDir()
-	leases := lease.NewRegistry(dir)
-	sess, err := leases.BeginAgentSession()
-	if err != nil {
-		t.Fatal(err)
+func newTrimPool(t *testing.T, reg registrar.RunnerRegistrar) *Pool {
+	t.Helper()
+	cfg := testPoolConfig(t)
+	p := newTestPool(t, cfg, provider.NewStub(2), reg)
+	cfg.PoolMode = config.PoolModeOnDemand
+	cfg.PoolSize = 2
+	p.active = 2
+	p.assignedJobs = 1
+	for i, name := range []string{"vm-1", "vm-2"} {
+		if err := p.leases.WriteLease(p.session, lease.Lease{VMName: name, RunnerID: int64(101 + i)}); err != nil {
+			t.Fatal(err)
+		}
+		p.slotControls[name] = spawn.NewSlotControl()
 	}
-	if err := leases.WriteLease(sess, lease.Lease{VMName: "vm-1", RunnerID: 101}); err != nil {
-		t.Fatal(err)
-	}
-	if err := leases.WriteLease(sess, lease.Lease{VMName: "vm-2", RunnerID: 102}); err != nil {
-		t.Fatal(err)
-	}
+	return p
+}
 
-	reg := &deleteCountRegistrar{}
-	p := &Pool{
-		cfg:          &config.Config{PoolMode: config.PoolModeOnDemand, PoolSize: 2, StateDir: dir},
-		registrar:    reg,
-		leases:       leases,
-		active:       2,
-		assignedJobs: 1,
-		slotControls: map[string]*spawn.SlotControl{
-			"vm-1": spawn.NewSlotControl(),
-			"vm-2": spawn.NewSlotControl(),
-		},
-	}
-
+func TestTrimSurplusCountsSlotsStillTearingDown(t *testing.T) {
+	reg := &trimRegistrar{}
+	p := newTrimPool(t, reg)
 	p.trimSurplus()
-	if len(reg.deleted) != 1 {
-		t.Fatalf("deleted=%v want exactly 1 delete", reg.deleted)
+	p.trimSurplus()
+	if len(reg.calls) != 1 {
+		t.Fatalf("delete calls=%v want exactly 1 across repeated messages", reg.calls)
+	}
+}
+
+func TestTrimSurplusSkipsBusyRunner(t *testing.T) {
+	reg := &trimRegistrar{busyCalls: 1}
+	p := newTrimPool(t, reg)
+	p.trimSurplus()
+	if len(reg.calls) != 2 || reg.calls[0] == reg.calls[1] {
+		t.Fatalf("delete calls=%v want the busy runner, then the other one", reg.calls)
+	}
+}
+
+type spawnDuringListRegistrar struct {
+	trackingRegistrar
+	onList func()
+}
+
+func (r *spawnDuringListRegistrar) ListRunners(ctx context.Context, tgt target.Target, prefix string) ([]registrar.Runner, error) {
+	r.onList()
+	return r.trackingRegistrar.ListRunners(ctx, tgt, prefix)
+}
+
+func TestReclaimKeepsSpawnStartedDuringListing(t *testing.T) {
+	const name = "utsusemi-new"
+	exec := provider.NewFakeExecutor()
+	reg := &spawnDuringListRegistrar{}
+	reg.runners = []registrar.Runner{{ID: 7, Name: name}}
+	p := newTestPool(t, testPoolConfig(t), provider.NewTartProvider(exec, false, nil), reg)
+	reg.onList = func() {
+		p.mu.Lock()
+		p.inFlightVMs[name] = struct{}{}
+		p.mu.Unlock()
+		exec.VMs[name] = false
+	}
+	if err := p.reclaim(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := exec.VMs[name]; !ok {
+		t.Error("reclaim deleted a VM that was being spawned")
+	}
+	if len(reg.deleted) != 0 {
+		t.Errorf("reclaim deleted in-flight runners: %v", reg.deleted)
 	}
 }
 

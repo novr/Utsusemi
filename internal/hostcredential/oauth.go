@@ -3,6 +3,7 @@ package hostcredential
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -91,6 +92,18 @@ func (c *OAuthClient) RefreshGitHubToken(ctx context.Context, clientID, refreshT
 	}, nil
 }
 
+type brokerUnreachableError struct{ err error }
+
+func (e *brokerUnreachableError) Error() string { return e.err.Error() }
+func (e *brokerUnreachableError) Unwrap() error { return e.err }
+
+// IsBrokerUnreachable reports a transport failure or a gateway status (502, 503,
+// 504) from the exchange, as opposed to the broker rejecting the request.
+func IsBrokerUnreachable(err error) bool {
+	var unreachable *brokerUnreachableError
+	return errors.As(err, &unreachable)
+}
+
 func ExchangeHostJWT(ctx context.Context, client *http.Client, brokerURL, userToken string, tgt target.Target) (string, target.Target, error) {
 	if client == nil {
 		client = http.DefaultClient
@@ -117,15 +130,20 @@ func ExchangeHostJWT(ctx context.Context, client *http.Client, brokerURL, userTo
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", target.Target{}, err
+		return "", target.Target{}, &brokerUnreachableError{err}
 	}
 	defer resp.Body.Close()
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", target.Target{}, err
+		return "", target.Target{}, &brokerUnreachableError{err}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", target.Target{}, fmt.Errorf("exchange failed: %s", string(respBody))
+		err := fmt.Errorf("exchange failed: %s", string(respBody))
+		switch resp.StatusCode {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			err = &brokerUnreachableError{err}
+		}
+		return "", target.Target{}, err
 	}
 
 	var result struct {

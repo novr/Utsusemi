@@ -72,6 +72,14 @@ func (p *Pool) reclaim(ctx context.Context, startupHard bool) error {
 		return err
 	}
 
+	// Spawns register before cloning, so this covers every listed VM or runner
+	// whose spawn started after the first snapshot.
+	p.mu.Lock()
+	for name := range p.inFlightVMs {
+		inFlight[name] = struct{}{}
+	}
+	p.mu.Unlock()
+
 	leaseMap, err := p.leases.LeaseMap()
 	if err != nil {
 		p.logger.Warn("list leases failed", "error", err)

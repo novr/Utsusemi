@@ -5,9 +5,46 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+type overlapWriter struct {
+	busy    atomic.Bool
+	overlap atomic.Bool
+}
+
+func (w *overlapWriter) Write(p []byte) (int, error) {
+	if !w.busy.CompareAndSwap(false, true) {
+		w.overlap.Store(true)
+		return len(p), nil
+	}
+	time.Sleep(time.Millisecond)
+	w.busy.Store(false)
+	return len(p), nil
+}
+
+func TestHumanHandlerDerivedLoggersSerializeWrites(t *testing.T) {
+	w := &overlapWriter{}
+	root := slog.New(newHumanHandler(w, slog.LevelInfo))
+	var wg sync.WaitGroup
+	for i := range 8 {
+		logger := root.With("slot", i)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 5 {
+				logger.Info("line")
+			}
+		}()
+	}
+	wg.Wait()
+	if w.overlap.Load() {
+		t.Fatal("derived loggers wrote concurrently to the shared writer")
+	}
+}
 
 func TestHumanHandlerFormat(t *testing.T) {
 	var buf bytes.Buffer

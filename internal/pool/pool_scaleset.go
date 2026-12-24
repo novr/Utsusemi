@@ -150,13 +150,13 @@ func (p *Pool) trimSurplus() {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	trimmed := make(map[string]struct{})
+	tried := make(map[string]struct{})
 	for i := 0; i < p.cfg.PoolSize; i++ {
-		vmName, runnerID, ctrl, ok := p.pickSurplusSlot(trimmed)
+		vmName, runnerID, ctrl, ok := p.pickSurplusSlot(tried)
 		if !ok {
 			return
 		}
-		trimmed[vmName] = struct{}{}
+		tried[vmName] = struct{}{}
 		err := p.registrar.DeleteRunner(ctx, p.tgt, runnerID)
 		if err != nil {
 			if isJobStillRunning(err) {
@@ -173,21 +173,26 @@ func isJobStillRunning(err error) bool {
 	return errors.Is(err, ss.JobStillRunningError)
 }
 
+// pickSurplusSlot excludes abandoned slots from the surplus because they are
+// already tearing down. Slots in skip still count: a busy runner keeps its slot.
 func (p *Pool) pickSurplusSlot(skip map[string]struct{}) (vmName string, runnerID int64, ctrl *spawn.SlotControl, ok bool) {
 	p.mu.Lock()
 	limit := p.spawnLimitLocked()
-	if p.active-len(skip) <= limit {
-		p.mu.Unlock()
-		return "", 0, nil, false
-	}
+	remaining := 0
 	names := make([]string, 0, len(p.slotControls))
-	for name := range p.slotControls {
-		if _, seen := skip[name]; seen {
+	for name, c := range p.slotControls {
+		if c.Abandoned() {
 			continue
 		}
-		names = append(names, name)
+		remaining++
+		if _, seen := skip[name]; !seen {
+			names = append(names, name)
+		}
 	}
 	p.mu.Unlock()
+	if remaining <= limit {
+		return "", 0, nil, false
+	}
 
 	leaseMap, err := p.leases.LeaseMap()
 	if err != nil {

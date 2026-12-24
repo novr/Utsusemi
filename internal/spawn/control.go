@@ -27,6 +27,16 @@ func (c *SlotControl) AbandonIdle() {
 	c.abandonOnce.Do(func() { close(c.abandonCh) })
 }
 
+// Abandoned reports whether AbandonIdle has been requested.
+func (c *SlotControl) Abandoned() bool {
+	select {
+	case <-c.abandon():
+		return true
+	default:
+		return false
+	}
+}
+
 // Force stops the spawn at any phase, including after a job claim.
 func (c *SlotControl) Force() {
 	if c == nil {

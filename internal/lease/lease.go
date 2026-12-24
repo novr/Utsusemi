@@ -90,7 +90,16 @@ func (r *Registry) WriteAgentSession(session *AgentSession) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(r.agentPath(), data, 0o644)
+	return writeFileAtomic(r.agentPath(), data)
+}
+
+// The temporary name must not end in .json, or ListLeases would read it.
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func (r *Registry) BeginAgentSession() (*AgentSession, error) {
@@ -118,7 +127,7 @@ func (r *Registry) WriteLease(session *AgentSession, lease Lease) error {
 		return err
 	}
 	path := filepath.Join(r.leaseDir(), lease.VMName+".json")
-	return os.WriteFile(path, data, 0o644)
+	return writeFileAtomic(path, data)
 }
 
 func (r *Registry) RemoveLease(vmName string) error {
