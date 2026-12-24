@@ -28,7 +28,7 @@ func TestValidateOnDemandRequiresOrg(t *testing.T) {
 	}
 }
 
-func TestValidateOnDemandRequiresPAT(t *testing.T) {
+func TestValidateOnDemandAllowsHostedApp(t *testing.T) {
 	cfg := &Config{
 		Target:        target.ConfigYAML{Org: "my-org", RunnerGroupID: 1},
 		Labels:        []string{"self-hosted"},
@@ -40,8 +40,8 @@ func TestValidateOnDemandRequiresPAT(t *testing.T) {
 		PoolSize:      1,
 	}
 	_, err := Validate(cfg, provider.NewStub(2))
-	if err == nil || !strings.Contains(err.Error(), "pool_mode") {
-		t.Fatalf("err=%v", err)
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

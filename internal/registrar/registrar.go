@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/novr/utsusemi/internal/config"
 	"github.com/novr/utsusemi/internal/keychain"
@@ -25,6 +26,15 @@ type RunnerRegistrar interface {
 	DeleteRunner(ctx context.Context, tgt target.Target, runnerID int64) error
 	ListRunners(ctx context.Context, tgt target.Target, prefix string) ([]Runner, error)
 	ValidateCredential(ctx context.Context, service, account string) error
+}
+
+type RegistrationToken struct {
+	Token     string
+	ExpiresAt time.Time
+}
+
+type ScaleSetRegistrationTokenCreator interface {
+	CreateRegistrationToken(ctx context.Context, tgt target.Target) (RegistrationToken, error)
 }
 
 func NewFromConfig(cfg *config.Config, store keychain.Store, logger *slog.Logger) (RunnerRegistrar, error) {

@@ -44,6 +44,8 @@ func (e Env) httpClient() *http.Client {
 	return &http.Client{Timeout: 30 * time.Second}
 }
 
+var installationTokenPermissions = []byte(`{"permissions":{"organization_self_hosted_runners":"write"}}`)
+
 func createInstallationToken(env Env, installationID int64) (string, error) {
 	if strings.TrimSpace(env.GitHubAppPrivateKey) == "" {
 		return "", &httpError{status: http.StatusInternalServerError, message: "github app private key is not configured"}
@@ -56,13 +58,28 @@ func createInstallationToken(env Env, installationID int64) (string, error) {
 	var body struct {
 		Token string `json:"token"`
 	}
-	if err := githubJSON(env, http.MethodPost, path, appJWT, nil, &body); err != nil {
-		return "", githubAPIError()
+	if err := githubJSON(env, http.MethodPost, path, appJWT, installationTokenPermissions, &body); err != nil {
+		return "", mapGitHubUpstream(err)
 	}
 	if body.Token == "" {
 		return "", githubAPIError()
 	}
 	return body.Token, nil
+}
+
+func createRegistrationToken(env Env, token string, tgt orgTarget) (string, time.Time, error) {
+	path := fmt.Sprintf("/orgs/%s/actions/runners/registration-token", tgt.Org)
+	var body struct {
+		Token     string    `json:"token"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	if err := githubJSON(env, http.MethodPost, path, token, nil, &body); err != nil {
+		return "", time.Time{}, mapGitHubUpstream(err)
+	}
+	if body.Token == "" {
+		return "", time.Time{}, githubAPIError()
+	}
+	return body.Token, body.ExpiresAt, nil
 }
 
 func createJIT(env Env, token string, tgt orgTarget, labels []string, name string) (map[string]any, error) {

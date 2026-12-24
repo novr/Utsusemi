@@ -8,7 +8,7 @@ import (
 	"github.com/novr/utsusemi/internal/target"
 )
 
-// CheckAPI verifies PAT access to the scale set API. It does not create scale sets.
+// CheckAPI verifies scale set API access (PAT or hosted_app broker registration-token path). It does not create scale sets.
 func CheckAPI(ctx context.Context, cfg *config.Config, tgt target.Target, store keychain.Store) error {
 	svc, err := NewService(Options{Config: cfg, Target: tgt, Store: store})
 	if err != nil {

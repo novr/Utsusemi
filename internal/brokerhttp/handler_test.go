@@ -65,7 +65,19 @@ func TestHandlerRoutes(t *testing.T) {
 				}},
 			})
 		case strings.HasPrefix(r.URL.Path, "/app/installations/") && strings.HasSuffix(r.URL.Path, "/access_tokens"):
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			perms, _ := body["permissions"].(map[string]any)
+			if perms["organization_self_hosted_runners"] != "write" {
+				t.Fatalf("installation permissions %#v", body)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"token": "inst"})
+		case r.URL.Path == "/orgs/my-org/actions/runners/registration-token":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"token":      "reg-token",
+				"expires_at": "2099-01-01T00:00:00Z",
+			})
 		case r.URL.Path == "/orgs/my-org/actions/runners/generate-jitconfig":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"encoded_jit_config": "jit",
@@ -118,6 +130,17 @@ func TestHandlerRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("scaleset registration token repo rejected", func(t *testing.T) {
+		cred, _, err := issueHostJWT(env, 9, orgTarget{Org: "my-org", RunnerGroupID: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp := post(t, srv.URL+registrar.BrokerScaleSetRegistrationTokenPath, cred, `{"target":{"type":"repo","org":"my-org","runner_group_id":1}}`)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status %d body %s", resp.StatusCode, resp.body)
+		}
+	})
+
 	t.Run("exchange ok", func(t *testing.T) {
 		resp := post(t, srv.URL+hostcredential.CredentialExchangePath, "user", `{"target":{"type":"org","org":"my-org","runner_group_id":1}}`)
 		if resp.StatusCode != http.StatusOK {
@@ -158,6 +181,26 @@ func TestHandlerRoutes(t *testing.T) {
 			}
 		})
 
+		t.Run("scaleset registration token forbidden", func(t *testing.T) {
+			r := post(t, srv.URL+registrar.BrokerScaleSetRegistrationTokenPath, out.Credential, `{"target":{"type":"org","org":"other","runner_group_id":1}}`)
+			if r.StatusCode != http.StatusForbidden {
+				t.Fatalf("status %d", r.StatusCode)
+			}
+		})
+
+		t.Run("scaleset registration token ok", func(t *testing.T) {
+			r := post(t, srv.URL+registrar.BrokerScaleSetRegistrationTokenPath, out.Credential, `{"target":{"type":"org","org":"my-org","runner_group_id":1}}`)
+			if r.StatusCode != http.StatusCreated {
+				t.Fatalf("status %d body %s", r.StatusCode, r.body)
+			}
+			var body struct {
+				Token string `json:"token"`
+			}
+			if err := json.Unmarshal([]byte(r.body), &body); err != nil || body.Token != "reg-token" {
+				t.Fatalf("body %s", r.body)
+			}
+		})
+
 		t.Run("delete ok", func(t *testing.T) {
 			req, err := http.NewRequest(http.MethodDelete, srv.URL+"/v1/runners/1", strings.NewReader(`{"target":{"type":"org","org":"my-org","runner_group_id":1}}`))
 			if err != nil {
@@ -175,6 +218,50 @@ func TestHandlerRoutes(t *testing.T) {
 			}
 		})
 	})
+}
+
+func TestScaleSetRegistrationTokenUpstream502(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/app/installations/") && strings.HasSuffix(r.URL.Path, "/access_tokens"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"token": "inst"})
+		case r.URL.Path == "/orgs/my-org/actions/runners/registration-token":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"nope"}`))
+		default:
+			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	t.Cleanup(gh.Close)
+
+	signPEM, err := GenerateSigningKeyPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := Env{
+		GitHubAppID:         "42",
+		GitHubAppPrivateKey: mustRSA(t),
+		SigningKeyPEM:       signPEM,
+		JWTIssuer:           DefaultJWTIssuer,
+		JWTVersion:          DefaultJWTVersion,
+		GitHubAPI:           gh.URL,
+		HTTPClient:          gh.Client(),
+	}
+	srv := httptest.NewServer(Handler(env))
+	t.Cleanup(srv.Close)
+
+	cred, _, err := issueHostJWT(env, 9, orgTarget{Org: "my-org", RunnerGroupID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := post(t, srv.URL+registrar.BrokerScaleSetRegistrationTokenPath, cred, `{"target":{"type":"org","org":"my-org","runner_group_id":1}}`)
+	if r.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status %d body %s", r.StatusCode, r.body)
+	}
+	if !strings.Contains(r.body, "upstream 403") {
+		t.Fatalf("body %q", r.body)
+	}
 }
 
 type httpResp struct {

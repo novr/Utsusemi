@@ -91,7 +91,10 @@ func (c *httpClient) do(ctx context.Context, method, path, token string, body []
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return MarkTransient(err)
 	}
 	defer resp.Body.Close()
 
@@ -100,7 +103,11 @@ func (c *httpClient) do(ctx context.Context, method, path, token string, body []
 		return err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &apiError{StatusCode: resp.StatusCode, Message: strings.TrimSpace(string(respBody))}
+		apiErr := &apiError{StatusCode: resp.StatusCode, Message: strings.TrimSpace(string(respBody))}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			return MarkTransient(apiErr)
+		}
+		return apiErr
 	}
 	if out == nil || len(respBody) == 0 {
 		return nil
@@ -109,6 +116,9 @@ func (c *httpClient) do(ctx context.Context, method, path, token string, body []
 }
 
 func isRetryable(err error) bool {
+	if IsTransient(err) {
+		return true
+	}
 	apiErr, ok := asAPIError(err)
 	if !ok {
 		return false
