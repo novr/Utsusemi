@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "test": "vitest run",
@@ -14,6 +14,6 @@
     "@cloudflare/workers-types": "^5.20260726.1",
     "typescript": "^5.8.2",
     "vitest": "^5.0.5",
-    "wrangler": "^4.151.1"
+    "wrangler": "^4.175.0"
   }
 }
