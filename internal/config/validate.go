@@ -145,10 +145,12 @@ func validatePoolMode(cfg *Config) error {
 	case PoolModeWarm:
 		return nil
 	case PoolModeOnDemand:
-		if cfg.Registration.Mode != ModeGitHubPAT {
-			return fmt.Errorf("pool_mode %q requires registration.mode %q", PoolModeOnDemand, ModeGitHubPAT)
+		switch cfg.Registration.Mode {
+		case ModeGitHubPAT, ModeHostedApp:
+			return nil
+		default:
+			return fmt.Errorf("pool_mode %q requires registration.mode %q or %q", PoolModeOnDemand, ModeGitHubPAT, ModeHostedApp)
 		}
-		return nil
 	default:
 		return fmt.Errorf("unsupported pool_mode %q (use %q or %q)", cfg.PoolMode, PoolModeWarm, PoolModeOnDemand)
 	}
